@@ -110,20 +110,6 @@ npm run dev
 
 ---
 
-## 📸 Preview
-
-> Add screenshots here
-
-```
-📸 Dashboard
-
-📸 AI Chat
-
-📸 Notes
-
-📸 Settings
-```
-
 ---
 
 ## 🌟 Vision
