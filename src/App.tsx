@@ -2,10 +2,12 @@ import { Route, Switch, useLocation } from "wouter";
 import { useAuth } from "./hooks/use-auth";
 import { Shell } from "./components/shell";
 import { CommandPalette } from "./components/command-palette";
+import { AmbientBackground, CursorSpotlight } from "./components/effects";
 import Landing from "./pages/landing";
 import Login from "./pages/login";
 import Dashboard from "./pages/dashboard";
 import Chat from "./pages/chat";
+import Data from "./pages/data";
 import Settings from "./pages/settings";
 import Profile from "./pages/profile";
 import NotFound from "./pages/not-found";
@@ -38,14 +40,19 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Switch>
-      <Route path="/" component={Landing} />
-      <Route path="/login" component={Login} />
-      <Route path="/dashboard"><ProtectedRoute><Dashboard /></ProtectedRoute></Route>
-      <Route path="/chat"><ProtectedRoute><Chat /></ProtectedRoute></Route>
-      <Route path="/settings"><ProtectedRoute><Settings /></ProtectedRoute></Route>
-      <Route path="/profile"><ProtectedRoute><Profile /></ProtectedRoute></Route>
-      <Route component={NotFound} />
-    </Switch>
+    <>
+      <AmbientBackground />
+      <CursorSpotlight />
+      <Switch>
+        <Route path="/" component={Landing} />
+        <Route path="/login" component={Login} />
+        <Route path="/dashboard"><ProtectedRoute><Dashboard /></ProtectedRoute></Route>
+        <Route path="/chat"><ProtectedRoute><Chat /></ProtectedRoute></Route>
+        <Route path="/data"><ProtectedRoute><Data /></ProtectedRoute></Route>
+        <Route path="/settings"><ProtectedRoute><Settings /></ProtectedRoute></Route>
+        <Route path="/profile"><ProtectedRoute><Profile /></ProtectedRoute></Route>
+        <Route component={NotFound} />
+      </Switch>
+    </>
   );
 }

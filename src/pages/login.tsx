@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Logo } from "../components/logo";
 import { toast } from "sonner";
 import { Sparkles, Eye, EyeOff } from "lucide-react";
 
@@ -44,31 +45,61 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-purple-950/20 p-4">
-      <div className="fixed inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wMyI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] pointer-events-none" />
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        <div className="flex justify-center mb-8">
-          <Link href="/"><a className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">K</div>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[30rem] w-[30rem] -translate-x-1/2 -translate-y-1/2">
+        <div className="absolute inset-0 rounded-full bg-foreground/10 blur-[110px]" />
+        <div className="hero-orb animate-spin-slow h-full w-full rounded-full opacity-60" />
+      </div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: "easeOut" }}
+        className="relative z-10 w-full max-w-md"
+      >
+        <div className="mb-8 flex justify-center">
+          <Link href="/" className="group flex items-center gap-2">
+            <Logo className="logo-glow h-10 w-10 rounded-xl transition-transform duration-300 group-hover:rotate-6 group-hover:scale-105" />
             <span className="text-xl font-bold tracking-tight">KEEN AI</span>
-          </a></Link>
+          </Link>
         </div>
-        <Card>
+
+        <Card className="border-border/70 bg-card/70">
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">{mode === "signin" ? "Welcome back" : "Create account"}</CardTitle>
-            <CardDescription>{mode === "signin" ? "Sign in to your command center" : "Start your AI journey"}</CardDescription>
+            <CardDescription>
+              {mode === "signin" ? "Sign in to your command center" : "Start your AI journey"}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
                 <div className="relative">
-                  <Input id="password" type={showPassword ? "text" : "password"} placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                  >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
@@ -77,18 +108,34 @@ export default function Login() {
                 {mode === "signin" ? "Sign In" : "Create Account"}
               </Button>
             </form>
+
             <div className="mt-6 text-center text-sm text-muted-foreground">
               {mode === "signin" ? (
-                <>Don't have an account? <button onClick={() => setMode("signup")} className="text-primary hover:underline cursor-pointer">Sign up</button></>
+                <>
+                  Don't have an account?{" "}
+                  <button onClick={() => setMode("signup")} className="text-foreground underline-offset-4 hover:underline cursor-pointer">
+                    Sign up
+                  </button>
+                </>
               ) : (
-                <>Already have an account? <button onClick={() => setMode("signin")} className="text-primary hover:underline cursor-pointer">Sign in</button></>
+                <>
+                  Already have an account?{" "}
+                  <button onClick={() => setMode("signin")} className="text-foreground underline-offset-4 hover:underline cursor-pointer">
+                    Sign in
+                  </button>
+                </>
               )}
             </div>
+
             <div className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
               <Sparkles className="h-3 w-3" /> Powered by Supabase
             </div>
           </CardContent>
         </Card>
+
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          Black &amp; white. Zero distraction.
+        </p>
       </motion.div>
     </div>
   );

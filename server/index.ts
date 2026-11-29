@@ -1,171 +1,555 @@
 import "dotenv/config";
 import express from "express";
+import type { Response } from "express";
 import cors from "cors";
+import rateLimit from "express-rate-limit";
 import path from "path";
 import { fileURLToPath } from "url";
-import { eq, sql, desc } from "drizzle-orm";
-import { getDb, conversations, messages, userProfiles } from "./db.js";
-import { getGemini } from "./gemini.js";
+import { and, eq, sql, desc, type SQL } from "drizzle-orm";
+import { getDb, conversations, messages, userProfiles, artifacts } from "./db.js";
+import { requireAuth } from "./auth.js";
+import { streamChatCompletion, type ChatMessage, type TokenUsage } from "./nvidia.js";
+import { renderTextPdf } from "./pdf.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distPath = path.resolve(__dirname, "..", "dist");
 
 const app = express();
-app.use(cors());
-app.use(express.json());
 
-const rawPort = process.env.PORT;
-if (!rawPort) throw new Error("PORT environment variable is required");
-const port = Number(rawPort);
+// Behind a reverse proxy (Render, Fly, nginx, ...) set TRUST_PROXY=1 so the
+// rate limiter sees the real client IP instead of the proxy's.
+if (process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true") {
+  app.set("trust proxy", 1);
+}
+
+// Only the configured app origins may call the API from a browser. Requests
+// without an Origin header (same-origin, curl, server-to-server) are allowed.
+const allowedOrigins = (process.env.CORS_ORIGIN ??
+  "http://localhost:5173,http://127.0.0.1:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+  }),
+);
+app.use(express.json({ limit: "1mb" }));
+
+const port = Number(process.env.PORT || 8080);
+
+/** Logs the real error server-side and returns a generic message to the client. */
+function sendServerError(res: Response, err: unknown, context: string): void {
+  console.error(`[api] ${context}:`, err);
+  res.status(500).json({ error: "Internal server error" });
+}
+
+const ARTIFACT_KINDS = ["note", "code", "pdf"] as const;
+type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
+
+function isArtifactKind(value: unknown): value is ArtifactKind {
+  return typeof value === "string" && (ARTIFACT_KINDS as readonly string[]).includes(value);
+}
+
+const CODE_EXTENSIONS: Record<string, string> = {
+  typescript: "ts",
+  javascript: "js",
+  python: "py",
+  java: "java",
+  c: "c",
+  cpp: "cpp",
+  csharp: "cs",
+  go: "go",
+  rust: "rs",
+  html: "html",
+  css: "css",
+  json: "json",
+  sql: "sql",
+  bash: "sh",
+  shell: "sh",
+  markdown: "md",
+  text: "txt",
+};
+
+function codeExtension(language?: string | null): string {
+  if (!language) return "txt";
+  return CODE_EXTENSIONS[language.toLowerCase()] ?? "txt";
+}
+
+function safeFilename(title: string, ext: string): string {
+  const base =
+    title
+      .replace(/[^a-zA-Z0-9-_ ]/g, "")
+      .trim()
+      .replace(/\s+/g, "-")
+      .slice(0, 80) || "artifact";
+  return `${base}.${ext}`;
+}
+
+const MAX_AVATAR_BYTES = 500 * 1024;
+const AVATAR_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+
+/**
+ * Avatars arrive as data URLs from the uploader. Validate the image type and
+ * the decoded size so the 500 KB limit cannot be bypassed by calling the API.
+ */
+function validateAvatarUrl(
+  value: unknown,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === undefined || value === null || value === "") return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false, error: "Invalid avatar" };
+
+  // Keep accepting existing external URLs for backwards compatibility.
+  if (/^https?:\/\//i.test(value)) return { ok: true, value };
+
+  if (!AVATAR_DATA_URL.test(value)) {
+    return { ok: false, error: "Avatar must be a PNG, JPEG, WebP or GIF image" };
+  }
+
+  const base64 = value.slice(value.indexOf(",") + 1);
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const bytes = Math.floor((base64.length * 3) / 4) - padding;
+  if (bytes > MAX_AVATAR_BYTES) {
+    return { ok: false, error: "Avatar must be 500 KB or smaller" };
+  }
+  return { ok: true, value };
+}
+
+// Broad limiter for every API route.
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please try again later." },
+});
+
+// Tighter limiter for the paid AI endpoint, keyed per authenticated user.
+const chatLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req) => req.userId ?? "anonymous",
+  message: { error: "Too many messages. Please slow down." },
+});
+
+app.use("/api", globalLimiter);
 
 // Health
 app.get("/api/healthz", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-// Conversations
-app.get("/api/gemini/conversations", async (_req, res) => {
+// Conversations (all routes below require a valid Supabase session)
+app.get("/api/ai/conversations", requireAuth, async (req, res) => {
   try {
-    const result = await getDb().select().from(conversations).orderBy(desc(conversations.createdAt));
+    const result = await getDb()
+      .select()
+      .from(conversations)
+      .where(eq(conversations.userId, req.userId!))
+      .orderBy(desc(conversations.createdAt));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "list conversations");
   }
 });
 
-app.post("/api/gemini/conversations", async (req, res) => {
+app.post("/api/ai/conversations", requireAuth, async (req, res) => {
   try {
-    const { title } = req.body;
-    const [result] = await getDb().insert(conversations).values({ title }).returning();
+    const rawTitle = req.body?.title;
+    const title =
+      typeof rawTitle === "string" && rawTitle.trim()
+        ? rawTitle.trim().slice(0, 200)
+        : "New Conversation";
+    const [result] = await getDb()
+      .insert(conversations)
+      .values({ title, userId: req.userId! })
+      .returning();
     res.status(201).json(result);
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "create conversation");
   }
 });
 
-app.get("/api/gemini/conversations/:id", async (req, res) => {
+app.get("/api/ai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const [conv] = await getDb().select().from(conversations).where(eq(conversations.id, id));
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid conversation id" });
+
+    const [conv] = await getDb()
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)));
     if (!conv) return res.status(404).json({ error: "Conversation not found" });
-    const msgs = await getDb().select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt);
+
+    const msgs = await getDb()
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(messages.createdAt);
     res.json({ ...conv, messages: msgs });
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "get conversation");
   }
 });
 
-app.delete("/api/gemini/conversations/:id", async (req, res) => {
+app.delete("/api/ai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    await getDb().delete(conversations).where(eq(conversations.id, id));
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid conversation id" });
+
+    await getDb()
+      .delete(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)));
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "delete conversation");
   }
 });
 
 // Messages
-app.get("/api/gemini/conversations/:id/messages", async (req, res) => {
+app.get("/api/ai/conversations/:id/messages", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const msgs = await getDb().select().from(messages).where(eq(messages.conversationId, id)).orderBy(messages.createdAt);
-    res.json(msgs);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid conversation id" });
 
-app.post("/api/gemini/conversations/:id/messages", async (req, res) => {
-  try {
-    const conversationId = Number(req.params.id);
-    const { content } = req.body;
-
-    const [conv] = await getDb().select().from(conversations).where(eq(conversations.id, conversationId));
+    const [conv] = await getDb()
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)));
     if (!conv) return res.status(404).json({ error: "Conversation not found" });
 
-    await getDb().insert(messages).values({ conversationId, role: "user", content });
-
-    const history = await getDb().select().from(messages)
-      .where(eq(messages.conversationId, conversationId))
+    const msgs = await getDb()
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
       .orderBy(messages.createdAt);
-
-    if (history.length === 1) {
-      const title = content.length > 50 ? content.slice(0, 50) + "..." : content;
-      await getDb().update(conversations).set({ title }).where(eq(conversations.id, conversationId));
-    }
-
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-    });
-
-    const ai = getGemini();
-    let fullResponse = "";
-    const stream = await ai.models.generateContentStream({
-      model: "gemini-2.5-flash",
-      contents: history.map((m) => ({
-        role: m.role === "assistant" ? "model" as const : "user" as const,
-        parts: [{ text: m.content }],
-      })),
-      config: { systemInstruction: "You are KEEN AI, an intelligent assistant. Be concise, helpful, and thoughtful." },
-    });
-
-    for await (const chunk of stream) {
-      const text = chunk.text;
-      if (text) {
-        fullResponse += text;
-        res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
-      }
-    }
-
-    await getDb().insert(messages).values({ conversationId, role: "assistant", content: fullResponse });
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-    res.end();
+    res.json(msgs);
   } catch (err) {
-    res.write(`data: ${JSON.stringify({ error: String(err) })}\n\n`);
-    res.end();
+    sendServerError(res, err, "list messages");
   }
 });
 
-// User routes
-app.get("/api/user/profile", async (req, res) => {
+app.post(
+  "/api/ai/conversations/:id/messages",
+  requireAuth,
+  chatLimiter,
+  async (req, res) => {
+    try {
+      const conversationId = Number(req.params.id);
+      if (!Number.isInteger(conversationId)) {
+        return res.status(400).json({ error: "Invalid conversation id" });
+      }
+      const { content } = req.body;
+      if (typeof content !== "string" || !content.trim()) {
+        return res.status(400).json({ error: "content is required" });
+      }
+
+      const [conv] = await getDb()
+        .select()
+        .from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, req.userId!)));
+      if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+      await getDb().insert(messages).values({ conversationId, role: "user", content });
+
+      const history = await getDb()
+        .select()
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .orderBy(messages.createdAt);
+
+      if (history.length === 1) {
+        const title = content.length > 50 ? content.slice(0, 50) + "..." : content;
+        await getDb()
+          .update(conversations)
+          .set({ title })
+          .where(and(eq(conversations.id, conversationId), eq(conversations.userId, req.userId!)));
+      }
+
+      res.status(200).set({
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      res.flushHeaders?.();
+
+      const controller = new AbortController();
+      res.on("close", () => controller.abort());
+
+      const chatMessages: ChatMessage[] = [
+        {
+          role: "system",
+          content:
+            "You are KEEN AI, an intelligent assistant. Be concise, helpful, and thoughtful.",
+        },
+        ...history.map((m) => ({
+          role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: m.content,
+        })),
+      ];
+
+      let fullResponse = "";
+      const usages: TokenUsage[] = [];
+      try {
+        for await (const text of streamChatCompletion(chatMessages, {
+          signal: controller.signal,
+          onUsage: (value) => {
+            usages.push(value);
+          },
+        })) {
+          fullResponse += text;
+          res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        throw err;
+      }
+
+      const usage = usages.at(-1) ?? null;
+      await getDb()
+        .insert(messages)
+        .values({
+          conversationId,
+          role: "assistant",
+          content: fullResponse,
+          promptTokens: usage?.promptTokens ?? null,
+          completionTokens: usage?.completionTokens ?? null,
+          totalTokens: usage?.totalTokens ?? null,
+        });
+      res.write(`data: ${JSON.stringify({ done: true, usage })}\n\n`);
+      res.end();
+    } catch (err) {
+      console.error("[api] chat stream:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Internal server error" });
+        return;
+      }
+      res.write(
+        `data: ${JSON.stringify({ error: "The AI service is temporarily unavailable." })}\n\n`,
+      );
+      res.end();
+    }
+  },
+);
+
+// Data library: notes, code snippets and PDFs
+app.get("/api/artifacts", requireAuth, async (req, res) => {
   try {
-    const { userId } = req.query;
-    if (!userId || typeof userId !== "string") return res.status(400).json({ error: "userId is required" });
-    const [profile] = await getDb().select().from(userProfiles).where(eq(userProfiles.userId, userId));
+    const kind = typeof req.query.kind === "string" ? req.query.kind : undefined;
+    const where =
+      kind && isArtifactKind(kind)
+        ? and(eq(artifacts.userId, req.userId!), eq(artifacts.kind, kind))
+        : eq(artifacts.userId, req.userId!);
+    const rows = await getDb()
+      .select()
+      .from(artifacts)
+      .where(where)
+      .orderBy(desc(artifacts.updatedAt));
+    res.json(rows);
+  } catch (err) {
+    sendServerError(res, err, "list artifacts");
+  }
+});
+
+app.post("/api/artifacts", requireAuth, async (req, res) => {
+  try {
+    const { kind, title, content, language } = req.body ?? {};
+    if (!isArtifactKind(kind)) {
+      return res.status(400).json({ error: "Invalid kind" });
+    }
+    const cleanTitle =
+      typeof title === "string" && title.trim() ? title.trim().slice(0, 200) : "Untitled";
+    const cleanContent = typeof content === "string" ? content : "";
+    const cleanLanguage =
+      typeof language === "string" && language.trim() ? language.trim().slice(0, 40) : null;
+
+    const [row] = await getDb()
+      .insert(artifacts)
+      .values({
+        userId: req.userId!,
+        kind,
+        title: cleanTitle,
+        content: cleanContent,
+        language: cleanLanguage,
+      })
+      .returning();
+    res.status(201).json(row);
+  } catch (err) {
+    sendServerError(res, err, "create artifact");
+  }
+});
+
+app.get("/api/artifacts/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid artifact id" });
+    const [row] = await getDb()
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)));
+    if (!row) return res.status(404).json({ error: "Artifact not found" });
+    res.json(row);
+  } catch (err) {
+    sendServerError(res, err, "get artifact");
+  }
+});
+
+app.put("/api/artifacts/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid artifact id" });
+
+    const { kind, title, content, language } = req.body ?? {};
+    const updates: {
+      updatedAt: SQL;
+      kind?: ArtifactKind;
+      title?: string;
+      content?: string;
+      language?: string | null;
+    } = { updatedAt: sql`now()` };
+
+    if (kind !== undefined) {
+      if (!isArtifactKind(kind)) return res.status(400).json({ error: "Invalid kind" });
+      updates.kind = kind;
+    }
+    if (typeof title === "string") updates.title = title.trim().slice(0, 200) || "Untitled";
+    if (typeof content === "string") updates.content = content;
+    if (typeof language === "string") updates.language = language.trim().slice(0, 40) || null;
+
+    const [row] = await getDb()
+      .update(artifacts)
+      .set(updates)
+      .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)))
+      .returning();
+    if (!row) return res.status(404).json({ error: "Artifact not found" });
+    res.json(row);
+  } catch (err) {
+    sendServerError(res, err, "update artifact");
+  }
+});
+
+app.delete("/api/artifacts/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid artifact id" });
+    await getDb()
+      .delete(artifacts)
+      .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)));
+    res.status(204).end();
+  } catch (err) {
+    sendServerError(res, err, "delete artifact");
+  }
+});
+
+app.get("/api/artifacts/:id/download", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid artifact id" });
+
+    const [row] = await getDb()
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)));
+    if (!row) return res.status(404).json({ error: "Artifact not found" });
+
+    // PDF artifacts always render as PDF; notes and code can opt in with
+    // ?format=pdf to export without storing a second copy.
+    if (row.kind === "pdf" || req.query.format === "pdf") {
+      const bytes = await renderTextPdf(row.title, row.content);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilename(row.title, "pdf")}"`,
+      );
+      res.send(Buffer.from(bytes));
+      return;
+    }
+
+    const ext = row.kind === "code" ? codeExtension(row.language) : "md";
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${safeFilename(row.title, ext)}"`,
+    );
+    res.send(row.content);
+  } catch (err) {
+    sendServerError(res, err, "download artifact");
+  }
+});
+
+// User routes — the user is always derived from the verified token, never
+// from a client-supplied userId.
+app.get("/api/user/profile", requireAuth, async (req, res) => {
+  try {
+    const [profile] = await getDb()
+      .select()
+      .from(userProfiles)
+      .where(eq(userProfiles.userId, req.userId!));
     res.json(profile || null);
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "get profile");
   }
 });
 
-app.put("/api/user/profile", async (req, res) => {
+app.put("/api/user/profile", requireAuth, async (req, res) => {
   try {
-    const { userId, displayName, avatarUrl, bio, theme } = req.body;
-    if (!userId) return res.status(400).json({ error: "userId is required" });
-    const [profile] = await getDb().insert(userProfiles).values({
-      userId, displayName, avatarUrl, bio, theme: theme || "system",
-    }).onConflictDoUpdate({
-      target: userProfiles.userId,
-      set: { displayName, avatarUrl, bio, theme: theme || "system", updatedAt: sql`now()` },
-    }).returning();
+    const { displayName, avatarUrl, bio, theme } = req.body;
+    const avatar = validateAvatarUrl(avatarUrl);
+    if (!avatar.ok) return res.status(400).json({ error: avatar.error });
+
+    const [profile] = await getDb()
+      .insert(userProfiles)
+      .values({
+        userId: req.userId!,
+        displayName,
+        avatarUrl: avatar.value,
+        bio,
+        theme: theme || "system",
+      })
+      .onConflictDoUpdate({
+        target: userProfiles.userId,
+        set: { displayName, avatarUrl: avatar.value, bio, theme: theme || "system", updatedAt: sql`now()` },
+      })
+      .returning();
     res.json(profile);
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "update profile");
   }
 });
 
-app.get("/api/user/stats", async (req, res) => {
+app.get("/api/user/stats", requireAuth, async (req, res) => {
   try {
-    const { userId } = req.query;
-    if (!userId || typeof userId !== "string") return res.status(400).json({ error: "userId is required" });
-    const [convCount] = await getDb().select({ count: sql<number>`count(*)` }).from(conversations);
-    const [msgCount] = await getDb().select({ count: sql<number>`count(*)` }).from(messages);
-    res.json({ totalConversations: Number(convCount?.count || 0), totalMessages: Number(msgCount?.count || 0) });
+    const [convCount] = await getDb()
+      .select({ count: sql<number>`count(*)` })
+      .from(conversations)
+      .where(eq(conversations.userId, req.userId!));
+    const [msgCount] = await getDb()
+      .select({ count: sql<number>`count(*)` })
+      .from(messages)
+      .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+      .where(eq(conversations.userId, req.userId!));
+    const [tokenSum] = await getDb()
+      .select({ total: sql<number>`coalesce(sum(${messages.totalTokens}), 0)` })
+      .from(messages)
+      .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+      .where(eq(conversations.userId, req.userId!));
+    res.json({
+      totalConversations: Number(convCount?.count || 0),
+      totalMessages: Number(msgCount?.count || 0),
+      totalTokens: Number(tokenSum?.total || 0),
+    });
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    sendServerError(res, err, "get stats");
   }
 });
 

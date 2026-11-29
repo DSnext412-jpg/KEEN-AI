@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { CalendarDays, MessageSquare, FileText } from "lucide-react";
 import { useAuth } from "../hooks/use-auth";
 import { apiGet } from "../lib/api";
+import { AnimatedNumber } from "../components/animated-number";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Avatar } from "../components/ui/avatar";
 import { Skeleton } from "../components/ui/skeleton";
@@ -14,20 +15,21 @@ export default function Profile() {
   const { user } = useAuth();
   const { data: profile, isLoading: profileLoading } = useQuery({
     queryKey: ["profile", user?.id],
-    queryFn: () => apiGet<Profile | null>(`/user/profile?userId=${user?.id}`),
+    queryFn: () => apiGet<Profile | null>("/user/profile"),
     enabled: !!user?.id,
   });
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["stats", user?.id],
-    queryFn: () => apiGet<Stats>(`/user/stats?userId=${user?.id}`),
+    queryFn: () => apiGet<Stats>("/user/stats"),
     enabled: !!user?.id,
   });
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-2xl">
-      <div className="relative rounded-xl overflow-hidden">
-        <div className="h-32 bg-gradient-to-r from-primary/20 via-purple-500/20 to-primary/10" />
-        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
+      <div className="relative rounded-xl overflow-hidden border border-border/60">
+        <div className="h-32 bg-gradient-to-r from-foreground/15 via-foreground/5 to-transparent" />
+        <div className="absolute inset-0 bg-grid opacity-40" />
+        <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-foreground/30 to-transparent" />
         <div className="relative px-6 pb-6 -mt-12">
           <div className="flex items-end gap-4">
             {profileLoading ? <Skeleton className="h-20 w-20 rounded-full" /> :
@@ -55,13 +57,13 @@ export default function Profile() {
       <div className="grid grid-cols-2 gap-4">
         <Card>
           <CardContent className="p-6 text-center">
-            {statsLoading ? <Skeleton className="h-8 w-16 mx-auto" /> : <p className="text-3xl font-bold text-primary">{stats?.totalConversations ?? 0}</p>}
+            {statsLoading ? <Skeleton className="h-8 w-16 mx-auto" /> : <p className="text-3xl font-bold text-foreground tabular-nums"><AnimatedNumber value={stats?.totalConversations ?? 0} /></p>}
             <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1"><MessageSquare className="h-3 w-3" /> Conversations</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-6 text-center">
-            {statsLoading ? <Skeleton className="h-8 w-16 mx-auto" /> : <p className="text-3xl font-bold text-primary">{stats?.totalMessages ?? 0}</p>}
+            {statsLoading ? <Skeleton className="h-8 w-16 mx-auto" /> : <p className="text-3xl font-bold text-foreground tabular-nums"><AnimatedNumber value={stats?.totalMessages ?? 0} /></p>}
             <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1"><FileText className="h-3 w-3" /> Messages</p>
           </CardContent>
         </Card>

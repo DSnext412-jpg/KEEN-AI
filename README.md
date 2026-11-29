@@ -26,6 +26,8 @@ Whether you need to chat with AI, summarize documents, manage notes, automate ta
 ## ✨ Features
 
 - 🤖 AI Chat Assistant
+- 🔢 Token usage — per message, per conversation and account-wide
+- 🗂 Data Library — notes, code files and PDF export
 - 📄 PDF Summarizer
 - 📝 Smart Notes
 - 📂 File Search
@@ -61,7 +63,7 @@ Smart Response
 |----------|------------|
 | Frontend | React + TypeScript |
 | Backend | Supabase |
-| AI | Gemini API |
+| AI | NVIDIA NIM |
 | Styling | Tailwind CSS |
 | Deployment | Vercel |
 
@@ -85,21 +87,105 @@ KEEN-AI/
 
 ## 🚀 Getting Started
 
+### 1. Install dependencies
+
 ```bash
 git clone https://github.com/DSnext412-jpg/KEEN-AI.git
 
 cd KEEN-AI
 
 npm install
+```
 
+### 2. Configure the environment
+
+Copy `.env.example` to `.env` and fill in the values:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Purpose |
+|----------|---------|
+| `PORT` | Express API port (defaults to `8080`) |
+| `CORS_ORIGIN` | Comma-separated browser origins allowed to call the API |
+| `TRUST_PROXY` | Set to `1` behind a reverse proxy so rate limiting sees real IPs |
+| `DATABASE_URL` | PostgreSQL connection string (conversations, messages, profiles) |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key for the AI chat (starts with `nvapi-`) |
+| `VITE_SUPABASE_URL` | Supabase project URL (authentication) |
+| `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key (authentication) |
+
+The API also accepts optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` (they fall
+back to the `VITE_` values above) for verifying access tokens server-side.
+
+The app boots without these values (the landing page and login UI render), but
+authentication, chat persistence and AI replies require real credentials.
+
+### 3. Configure Supabase
+
+In your Supabase project:
+
+1. **Authentication → Providers → Email** — make sure Email is enabled.
+2. For local development, turn **Confirm email** off. Otherwise new accounts
+   must click the confirmation link before they can sign in.
+3. **Authentication → URL Configuration** — set the **Site URL** to
+   `http://localhost:5173` and add `http://localhost:5173/**` to **Redirect URLs**.
+4. Copy the **Project URL** and **Publishable (anon) key** from
+   **Project Settings → API** into `.env`.
+
+Never expose the `service_role` / secret key in the frontend — only the
+publishable/anon key is browser-safe.
+
+### 4. Create the database tables
+
+```bash
+npm run db:init
+```
+
+### 5. Run the app
+
+```bash
 npm run dev
 ```
+
+- Frontend: <http://localhost:5173>
+- API: <http://localhost:8080> (proxied through Vite at `/api`)
+
+### Other commands
+
+| Command | Description |
+|---------|-------------|
+| `npm run build` | Typecheck and build the frontend into `dist/` |
+| `npm start` | Run the production server (serves `dist/` + API) |
+| `npm run typecheck` | Typecheck frontend and server |
+| `npm run preview` | Preview the production build |
+
+---
+
+## 🔐 Security
+
+- **Every API route requires a valid Supabase session.** The browser sends the
+  access token as `Authorization: Bearer <token>`; the server verifies it with
+  Supabase Auth and derives the user id from the token — never from the request.
+- **Conversations and messages are scoped per user** (`conversations.user_id`),
+  so one account can never read, delete, or continue another account's chats.
+- **Supabase RLS is enabled with no policies** on the app tables, so the public
+  anon/publishable key cannot read or write them directly via the REST API.
+- **CORS is allow-listed** to `CORS_ORIGIN` (defaults to the local dev origin).
+- **Rate limiting** is applied to the API (300 req / 15 min per IP) and more
+  tightly to the paid AI endpoint (30 messages / min per user).
+- **Errors are generic** on the wire; details are logged only on the server.
+- The `service_role` / secret key must never be shipped to the browser.
+
+> Secrets are only read by the Express server. Keep `.env` out of git and rotate
+> keys that have been shared in plaintext.
 
 ---
 
 ## 🗺 Roadmap
 
 - ✅ AI Chat
+- ✅ Data Library (notes, code, PDF export)
 - ✅ Smart Notes
 - ✅ Calculator
 - 🚧 Document AI
