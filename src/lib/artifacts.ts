@@ -1,4 +1,4 @@
-import { getAuthHeaders } from "./api";
+import { apiUrl, getAuthHeaders } from "./api";
 
 export type ArtifactKind = "note" | "code" | "pdf";
 
@@ -63,7 +63,7 @@ export async function downloadArtifact(
   format: "native" | "pdf" = "native",
 ): Promise<void> {
   const query = format === "pdf" && artifact.kind !== "pdf" ? "?format=pdf" : "";
-  const res = await fetch(`/api/artifacts/${artifact.id}/download${query}`, {
+  const res = await fetch(apiUrl(`/artifacts/${artifact.id}/download${query}`), {
     headers: { ...(await getAuthHeaders()) },
   });
   if (!res.ok) throw new Error("Download failed");
