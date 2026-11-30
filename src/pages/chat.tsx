@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Plus, Trash2, Send, User, Bot, Menu, X, BookmarkPlus } from "lucide-react";
-import { apiGet, apiPost, apiDelete, getAuthHeaders } from "../lib/api";
+import { apiGet, apiPost, apiDelete, apiUrl, getAuthHeaders } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
@@ -137,7 +137,7 @@ export default function Chat() {
     }
 
     try {
-      const res = await fetch(`/api/ai/conversations/${activeId}/messages`, {
+      const res = await fetch(apiUrl(`/ai/conversations/${activeId}/messages`), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await getAuthHeaders()) },
         body: JSON.stringify({ content: msgContent }),
