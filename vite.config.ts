@@ -29,6 +29,32 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      // Split heavy vendor code into cacheable chunks so no single bundle
+      // exceeds the 500 kB warning threshold.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: "react-vendor",
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+              {
+                name: "motion",
+                test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/,
+              },
+              {
+                name: "markdown",
+                test: /node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|hast-|lowlight|highlight\.js|unified|vfile|unist-|property-information|space-separated-tokens|comma-separated-tokens|character-entities|trim-lines|devlop|bail|trough|html-url-attributes|longest-streak|zwitch|ccount|markdown-table|decode-named-character-reference)/,
+              },
+              {
+                name: "vendor",
+                test: /node_modules/,
+              },
+            ],
+          },
+        },
+      },
     },
   };
 });

@@ -114,6 +114,7 @@ cp .env.example .env
 | `NVIDIA_API_KEY` | NVIDIA NIM API key for the AI chat (starts with `nvapi-`) |
 | `VITE_SUPABASE_URL` | Supabase project URL (authentication) |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key (authentication) |
+| `VITE_API_BASE_URL` | Express API origin for production, e.g. `https://keen-ai-api.onrender.com` (leave empty in development — Vite proxies `/api`) |
 
 The API also accepts optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` (they fall
 back to the `VITE_` values above) for verifying access tokens server-side.
@@ -159,6 +160,70 @@ npm run dev
 | `npm start` | Run the production server (serves `dist/` + API) |
 | `npm run typecheck` | Typecheck frontend and server |
 | `npm run preview` | Preview the production build |
+
+---
+
+## 🚀 Deployment
+
+The app is deployed as three services:
+
+| Service | Role |
+|---------|------|
+| **Vercel** | React frontend (`https://keenai.vercel.app`) |
+| **Render** | Express API (`https://keen-ai-api.onrender.com`) |
+| **Supabase** | Auth + PostgreSQL |
+| **NVIDIA NIM** | AI provider, called only by the backend |
+
+### Vercel (frontend)
+
+- **Build command:** `npm run build`
+- **Output directory:** `dist`
+- **Environment variables** (Production + Preview):
+
+  | Variable | Value |
+  |----------|-------|
+  | `VITE_SUPABASE_URL` | your Supabase project URL |
+  | `VITE_SUPABASE_ANON_KEY` | your Supabase anon/public key |
+  | `VITE_API_BASE_URL` | `https://keen-ai-api.onrender.com` |
+
+`vercel.json` adds an SPA rewrite so deep links such as `/dashboard` and
+`/settings` work on refresh and with the browser back button.
+
+> Vite inlines `VITE_*` variables at build time. Changing them requires a new
+> deployment.
+
+### Render (backend)
+
+- **Build command:** `npm install`
+- **Start command:** `npm start`
+- **Environment variables:**
+
+  | Variable | Value |
+  |----------|-------|
+  | `NODE_ENV` | `production` |
+  | `DATABASE_URL` | Supabase Postgres connection string |
+  | `NVIDIA_API_KEY` | NVIDIA NIM API key |
+  | `CORS_ORIGIN` | `https://keenai.vercel.app` |
+  | `TRUST_PROXY` | `1` (Render terminates TLS) |
+  | `SUPABASE_URL` | your Supabase project URL |
+  | `SUPABASE_ANON_KEY` | your Supabase anon/public key |
+  | `PORT` | leave unset — Render provides it |
+
+The API verifies every Supabase access token with `supabase.auth.getUser()`,
+so `SUPABASE_URL` / `SUPABASE_ANON_KEY` must be set on Render or protected
+routes return `401`.
+
+### Supabase (production URLs)
+
+In **Authentication → URL Configuration** set:
+
+- **Site URL:** `https://keenai.vercel.app`
+- **Redirect URLs:** `https://keenai.vercel.app/**` and
+  `http://localhost:5173/**`
+
+The verification email link lands on `/auth/callback`, which completes sign-in
+and forwards the user to their intended page. Configure custom SMTP for
+reliable delivery; Supabase's built-in sender is rate-limited.
 
 ---
 

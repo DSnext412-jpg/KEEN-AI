@@ -24,6 +24,11 @@ export default function Profile() {
     enabled: !!user?.id,
   });
 
+  // Fall back to the name captured during sign-up until the profile is saved.
+  const metadataName =
+    typeof user?.user_metadata?.display_name === "string" ? user.user_metadata.display_name : "";
+  const displayName = profile?.displayName || metadataName || "User";
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-2xl">
       <div className="relative rounded-xl overflow-hidden border border-border/60">
@@ -33,9 +38,9 @@ export default function Profile() {
         <div className="relative px-6 pb-6 -mt-12">
           <div className="flex items-end gap-4">
             {profileLoading ? <Skeleton className="h-20 w-20 rounded-full" /> :
-              <Avatar src={profile?.avatarUrl} fallback={profile?.displayName || user?.email?.charAt(0) || "U"} className="h-20 w-20 ring-4 ring-background" />}
+              <Avatar src={profile?.avatarUrl} fallback={displayName} className="h-20 w-20 ring-4 ring-background" />}
             <div className="pb-1">
-              {profileLoading ? <Skeleton className="h-6 w-40" /> : <h2 className="text-xl font-bold">{profile?.displayName || "User"}</h2>}
+              {profileLoading ? <Skeleton className="h-6 w-40" /> : <h2 className="text-xl font-bold">{displayName}</h2>}
               <p className="text-sm text-muted-foreground">{user?.email}</p>
             </div>
           </div>

@@ -342,3 +342,57 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Monochrome syntax highlighting for AI code blocks (rehype-highlight).
+   Keeps the black/white design language instead of importing a colored theme.
+--------------------------------------------------------------------------- */
+.hljs {
+  color: hsl(var(--foreground));
+}
+.hljs-comment,
+.hljs-quote {
+  color: hsl(var(--muted-foreground));
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section,
+.hljs-doctag,
+.hljs-type,
+.hljs-name,
+.hljs-strong {
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+.hljs-string,
+.hljs-title,
+.hljs-attribute,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-addition,
+.hljs-template-tag,
+.hljs-template-variable {
+  color: hsl(var(--foreground) / 0.8);
+}
+.hljs-number,
+.hljs-regexp,
+.hljs-link,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-variable,
+.hljs-meta,
+.hljs-built_in,
+.hljs-builtin-name,
+.hljs-params {
+  color: hsl(var(--foreground) / 0.65);
+}
+.hljs-deletion {
+  color: hsl(var(--foreground) / 0.55);
+  text-decoration: line-through;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+

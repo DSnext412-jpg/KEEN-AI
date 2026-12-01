@@ -67,7 +67,7 @@ export default function Landing() {
             A monochrome command center for builders and creators. Real-time AI conversations, organized thoughts, and intelligent assistance.
           </p>
 
-          <div className="mt-8 flex items-center justify-center gap-4">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Link href="/login">
               <Button size="lg" variant="glow">
                 Start Thinking <ArrowRight className="h-4 w-4" />
@@ -108,6 +108,49 @@ export default function Landing() {
           })}
         </motion.div>
       </section>
+
+      {/* Created by dipak footer - same as dashboard */}
+      <footer className="mb-8 text-center">
+        <motion.footer
+          variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 }, hover: { scale: 1.05 } }}
+          initial="hidden"
+          animate="show"
+          whileHover="hover"
+          transition={{ type: "spring", stiffness: 300, damping: 18 }}
+          className="group relative inline-flex cursor-default select-none items-center gap-2 rounded-full border border-border/60 bg-card/40 px-4 py-2 text-xs text-muted-foreground backdrop-blur-sm transition-colors hover:border-foreground/30 hover:text-foreground"
+          aria-label="Created by Dipak"
+        >
+          <span className="pointer-events-none absolute -inset-px -z-10 rounded-full bg-foreground/10 opacity-0 blur-md transition-opacity duration-300 group-hover:opacity-100" />
+
+          <motion.span
+            variants={{ rest: { rotate: 0, scale: 1 }, hover: { rotate: 180, scale: 1.2 } }}
+            transition={{ type: "spring", stiffness: 300, damping: 14 }}
+            className="inline-flex"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+          </motion.span>
+
+          <span>Created by</span>
+
+          <span className="flex items-end font-semibold text-foreground">
+            {"Dipak".split("").map((char, index) => (
+              <motion.span
+                key={`${char}-${index}`}
+                variants={{ rest: { y: 0, scale: 1 }, hover: { y: -4, scale: 1.18 } }}
+                transition={{ type: "spring", stiffness: 500, damping: 12, delay: index * 0.035 }}
+                className="inline-block"
+              >
+                {char}
+              </motion.span>
+            ))}
+          </span>
+
+          <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 translate-y-1 scale-90 whitespace-nowrap rounded-md border border-border/60 bg-card px-2 py-1 text-[10px] font-medium text-foreground opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100">
+            Thanks for using KEEN AI
+            <span className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-border/60 bg-card" />
+          </span>
+        </motion.footer>
+      </footer>
 
       <section className="relative z-10 mx-auto max-w-5xl px-6 pb-24">
         <div className="card-glow flex flex-col items-center justify-between gap-6 rounded-2xl border border-border/60 bg-card/40 p-8 text-center backdrop-blur-sm md:flex-row md:text-left">

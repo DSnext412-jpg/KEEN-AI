@@ -38,8 +38,18 @@ export default function Settings() {
   const [bio, setBio] = useState("");
 
   useEffect(() => {
-    if (profile) { setDisplayName(profile.displayName || ""); setAvatarUrl(profile.avatarUrl || ""); setBio(profile.bio || ""); }
-  }, [profile]);
+    if (profile) {
+      setDisplayName(profile.displayName || "");
+      setAvatarUrl(profile.avatarUrl || "");
+      setBio(profile.bio || "");
+      return;
+    }
+    // Brand-new accounts have no profile row yet; seed the form from the name
+    // captured during sign-up so it is not lost.
+    const metaName =
+      typeof user?.user_metadata?.display_name === "string" ? user.user_metadata.display_name : "";
+    if (metaName) setDisplayName((current) => current || metaName);
+  }, [profile, user]);
 
   const upsertProfile = useMutation({
     mutationFn: (data: { userId: string; displayName?: string; avatarUrl?: string; bio?: string; theme?: string }) => apiPut<Profile>("/user/profile", data),

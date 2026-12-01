@@ -6,6 +6,7 @@ import { MessageSquare, FileText, Activity, Gauge, ArrowRight, Sparkles, Command
 import { useAuth } from "../hooks/use-auth";
 import { apiGet } from "../lib/api";
 import { AnimatedNumber } from "../components/animated-number";
+import { TokenUsageChart, type DayUsage } from "../components/token-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
@@ -47,6 +48,12 @@ export default function Dashboard() {
     enabled: !!user?.id,
   });
 
+  const { data: usage } = useQuery({
+    queryKey: ["token-usage", user?.id],
+    queryFn: () => apiGet<{ days: DayUsage[] }>("/user/token-usage?days=7"),
+    enabled: !!user?.id,
+  });
+
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
@@ -76,7 +83,7 @@ export default function Dashboard() {
         </div>
       </motion.div>
 
-      <motion.div variants={item} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <motion.div variants={item} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((stat) => {
           const Icon = stat.icon;
           return isLoading ? (
@@ -103,6 +110,24 @@ export default function Dashboard() {
             </Card>
           );
         })}
+      </motion.div>
+
+      <motion.div variants={item}>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Gauge className="h-5 w-5 transition-transform duration-300 group-hover:rotate-12" /> Token Usage
+            </CardTitle>
+            <CardDescription>Your NVIDIA usage over the last 7 days</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {usage ? (
+              <TokenUsageChart data={usage.days} />
+            ) : (
+              <Skeleton className="h-44 rounded-lg" />
+            )}
+          </CardContent>
+        </Card>
       </motion.div>
 
       <motion.div variants={item} className="grid grid-cols-1 gap-4 md:grid-cols-2">

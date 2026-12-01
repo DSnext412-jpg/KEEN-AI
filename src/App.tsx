@@ -1,20 +1,31 @@
-import { Route, Switch, useLocation } from "wouter";
+import { lazy, Suspense } from "react";
+import { Route, Switch, Redirect } from "wouter";
 import { useAuth } from "./hooks/use-auth";
 import { Shell } from "./components/shell";
 import { CommandPalette } from "./components/command-palette";
 import { AmbientBackground, CursorSpotlight } from "./components/effects";
 import Landing from "./pages/landing";
 import Login from "./pages/login";
-import Dashboard from "./pages/dashboard";
-import Chat from "./pages/chat";
-import Data from "./pages/data";
-import Settings from "./pages/settings";
-import Profile from "./pages/profile";
 import NotFound from "./pages/not-found";
+
+// Heavier authenticated pages are split so the landing/login bundle stays small.
+const Dashboard = lazy(() => import("./pages/dashboard"));
+const Chat = lazy(() => import("./pages/chat"));
+const Data = lazy(() => import("./pages/data"));
+const Settings = lazy(() => import("./pages/settings"));
+const Profile = lazy(() => import("./pages/profile"));
+const AuthCallback = lazy(() => import("./pages/auth-callback"));
+
+function PageLoader() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <span className="h-6 w-6 animate-spin rounded-full border-2 border-foreground/20 border-t-foreground" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
-  const [, navigate] = useLocation();
 
   if (loading) {
     return (
@@ -28,7 +39,15 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) { navigate("/login"); return null; }
+  // Redirect (not navigate-in-render) so React never mutates history mid-render.
+  // Preserve where the user was headed so login can send them back there.
+  // Validate the next URL to prevent redirect loops (must start with /, not //, and be a safe path).
+  if (!user) {
+    const next = window.location.pathname + window.location.search;
+    const safeNext = next.startsWith("/") && !next.startsWith("//") && next.length > 1 ? next : "/dashboard";
+    const encodedNext = encodeURIComponent(safeNext);
+    return <Redirect to={`/login?next=${encodedNext}`} />;
+  }
 
   return (
     <>
@@ -43,16 +62,19 @@ export default function App() {
     <>
       <AmbientBackground />
       <CursorSpotlight />
-      <Switch>
-        <Route path="/" component={Landing} />
-        <Route path="/login" component={Login} />
-        <Route path="/dashboard"><ProtectedRoute><Dashboard /></ProtectedRoute></Route>
-        <Route path="/chat"><ProtectedRoute><Chat /></ProtectedRoute></Route>
-        <Route path="/data"><ProtectedRoute><Data /></ProtectedRoute></Route>
-        <Route path="/settings"><ProtectedRoute><Settings /></ProtectedRoute></Route>
-        <Route path="/profile"><ProtectedRoute><Profile /></ProtectedRoute></Route>
-        <Route component={NotFound} />
-      </Switch>
+      <Suspense fallback={<PageLoader />}>
+        <Switch>
+          <Route path="/" component={Landing} />
+          <Route path="/login" component={Login} />
+          <Route path="/auth/callback" component={AuthCallback} />
+          <Route path="/dashboard"><ProtectedRoute><Dashboard /></ProtectedRoute></Route>
+          <Route path="/chat"><ProtectedRoute><Chat /></ProtectedRoute></Route>
+          <Route path="/data"><ProtectedRoute><Data /></ProtectedRoute></Route>
+          <Route path="/settings"><ProtectedRoute><Settings /></ProtectedRoute></Route>
+          <Route path="/profile"><ProtectedRoute><Profile /></ProtectedRoute></Route>
+          <Route component={NotFound} />
+        </Switch>
+      </Suspense>
     </>
   );
 }

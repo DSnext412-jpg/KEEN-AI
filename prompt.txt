@@ -1,0 +1,501 @@
+# KEEN-AI — Production Improvement & Optimization
+
+You are working on my existing project **KEEN-AI**, an AI-powered productivity workspace.
+
+Your task is to carefully inspect, improve, optimize, and polish the existing application based on the requirements below.
+
+This is an existing working application, NOT a new project. Do not rebuild it from scratch or replace its architecture unnecessarily.
+
+## 1. Existing Architecture
+
+The application currently uses:
+
+- Frontend: React + TypeScript + Vite
+- Backend: Node.js + Express
+- Authentication: Supabase Auth
+- Database: PostgreSQL through Supabase
+- AI integration: NVIDIA API
+- Frontend deployment: Vercel
+- Backend deployment: Render
+
+Production URLs:
+- Frontend: https://keenai.vercel.app
+- Backend: https://keen-ai-api.onrender.com
+
+The existing application includes:
+- User registration and login
+- Supabase authentication
+- Dashboard
+- User profile and settings
+- AI chat and conversations
+- Chat history
+- AI-generated responses
+- Charts and other productivity features
+
+First inspect the actual repository. Verify the technologies, existing structure, routes, components, authentication flow, API integration, and deployment configuration. Treat the repository as the source of truth if any details above differ.
+
+## 2. Critical Development Rules
+
+Follow these rules throughout the project:
+
+1. Preserve all existing working functionality.
+2. Do not rebuild the application from scratch.
+3. Do not replace Supabase, NVIDIA API, or the existing backend architecture.
+4. Do not introduce unnecessary dependencies.
+5. Do not remove existing features just to simplify the code.
+6. Do not hardcode API URLs, credentials, API keys, or user information.
+7. Never expose secrets in frontend code or commit them to GitHub.
+8. Maintain proper authentication and user-data isolation.
+9. Keep the existing design language, branding, and visual identity.
+10. Make responsive design a priority, especially for mobile devices.
+11. Avoid unnecessary database schema changes.
+12. Do not make destructive database changes or delete existing user data.
+13. Follow existing coding conventions and reuse existing components where possible.
+14. Fix root causes instead of hiding errors with workarounds.
+15. Do not claim a feature is fixed until it has been tested.
+
+Before changing anything, inspect the codebase and identify the relevant files.
+
+---
+
+# PHASE 1 — Routing, Navigation & 404 Fixes
+
+### Problem
+
+Sometimes navigating backward using the browser back button results in a 404 page.
+
+### Requirements
+
+- Investigate why browser back navigation sometimes produces a 404.
+- Inspect the frontend routing implementation.
+- Check React Router configuration, route definitions, nested routes, and fallback handling.
+- Inspect Vercel deployment configuration.
+- Ensure the SPA fallback/rewrite configuration correctly serves the application entry point for frontend routes.
+- Ensure direct navigation and refreshing nested routes work.
+- Ensure browser back and forward navigation work correctly.
+- Ensure protected routes still respect authentication.
+- Ensure unauthenticated users are redirected to the appropriate login page.
+- Ensure invalid routes show a proper application-level 404 page instead of a server-level error.
+- Avoid redirect loops.
+- Preserve query parameters and relevant navigation state.
+
+### Test cases
+
+- Open the dashboard directly.
+- Refresh the dashboard.
+- Open the chat page directly.
+- Refresh a conversation URL.
+- Navigate between dashboard, chat, settings, and profile.
+- Use browser back and forward repeatedly.
+- Open an invalid URL.
+- Test while logged in and logged out.
+
+Expected result: No unexpected server-level 404 errors during normal navigation.
+
+---
+
+# PHASE 2 — Complete Mobile UI Improvement
+
+### Problem
+
+The current mobile interface is not sufficiently usable. The side panel takes up too much space and needs to be accessible without permanently occupying the screen.
+
+### Requirements
+
+Implement a proper responsive mobile experience.
+
+#### Sidebar / Side Panel
+
+- On desktop, preserve the existing sidebar layout.
+- On mobile, convert the sidebar into an off-canvas drawer.
+- The sidebar should remain hidden by default on small screens.
+- Add a hamburger/menu button in the appropriate header position.
+- Clicking it should open the side panel.
+- Add a backdrop behind the open drawer.
+- Clicking outside the drawer should close it.
+- Selecting a navigation item should close the drawer automatically.
+- Support smooth but lightweight open/close transitions.
+- Prevent background scrolling while the drawer is open.
+- Ensure the drawer does not cover important controls permanently.
+
+#### Dashboard
+
+- Make dashboard cards responsive.
+- Use a suitable one-column or two-column layout depending on screen width.
+- Prevent horizontal scrolling.
+- Ensure charts and tables fit smaller screens.
+- Improve spacing, typography, buttons, and touch targets.
+
+#### AI Chat
+
+- Make the chat interface comfortable on mobile.
+- Ensure the message input remains accessible.
+- Ensure the send button is easy to use.
+- Keep conversation history accessible through the mobile drawer.
+- Make code blocks and long AI responses readable.
+- Prevent the keyboard from covering the message composer.
+- Handle long messages and code without breaking the layout.
+
+#### Other pages
+
+Check and improve:
+- Login
+- Registration
+- Dashboard
+- Settings
+- Profile
+- AI Chat
+- Any other existing pages
+
+### Mobile testing
+
+Test at approximately:
+- 320px
+- 375px
+- 390px
+- 430px
+- Tablet widths
+- Desktop widths
+
+Expected result: A genuinely usable mobile application, not simply a desktop layout squeezed into a small screen.
+
+---
+
+# PHASE 3 — Registration, Email Verification & Authentication
+
+### Problem
+
+New users are unable to register properly because the email verification message is not being sent or the registration flow does not work correctly.
+
+### Requirements
+
+Investigate the complete registration and email verification flow.
+
+Inspect:
+
+- Frontend registration form
+- Backend registration/authentication logic, if applicable
+- Supabase Auth integration
+- Supabase sign-up implementation
+- Email verification settings
+- Redirect URLs
+- Callback routes
+- Session handling
+- Error handling
+- Resend verification functionality
+
+### Expected registration flow
+
+1. User opens the registration page.
+2. User enters name, email, and password.
+3. Frontend validates the inputs.
+4. Supabase creates the user account.
+5. Supabase sends the verification email.
+6. The application shows a clear message asking the user to verify their email.
+7. User clicks the verification link.
+8. The link redirects to the correct KEEN-AI URL.
+9. The application verifies the session and handles the authentication callback.
+10. User can access the dashboard after successful verification.
+
+### Important details
+
+- Display meaningful error messages.
+- Handle already-registered email addresses.
+- Handle invalid email addresses.
+- Handle weak passwords.
+- Handle expired verification links.
+- Add a Resend Verification Email option.
+- Prevent repeated requests from creating confusing states.
+- Add loading indicators while requests are processing.
+- Avoid showing success messages when the request actually failed.
+- Ensure login behavior remains correct.
+- Ensure existing users are not affected.
+- Ensure user profile initialization works correctly after registration.
+
+Do not bypass email verification or automatically mark unverified accounts as verified.
+
+Do not change Supabase authentication settings through code if the required configuration must be changed in the Supabase Dashboard. Instead, document the exact manual configuration needed.
+
+---
+
+# PHASE 4 — Sign In / Sign Up Navigation
+
+### Problem
+
+There is no proper back navigation on the sign-in and sign-up pages.
+
+### Requirements
+
+- Add a clean Back button or navigation link to both pages.
+- The back control should be visible and easy to use on desktop and mobile.
+- Handle cases where the user opened the page directly and browser history is unavailable.
+- Do not blindly call history.back() if there is no valid previous page.
+- Provide a sensible fallback destination, such as the application's landing page or appropriate authentication page.
+- Preserve the existing login and registration design.
+- Ensure switching between sign-in and sign-up remains easy.
+
+Expected result: Users should never feel trapped on the authentication pages.
+
+---
+
+# PHASE 5 — Expandable Charts & Data Visualization
+
+### Problem
+
+The chart window is too small, and users need a better way to inspect visualized data.
+
+### Requirements
+
+- Allow charts to be viewed in a larger format.
+- Add an expand/fullscreen control to suitable chart containers.
+- Use a modal, dialog, or fullscreen layout that fits the existing design.
+- Add a close button.
+- Allow closing with the Escape key.
+- Ensure the chart resizes correctly when expanded or closed.
+- Preserve the original chart data and interactions.
+- Ensure axis labels, legends, tooltips, and chart content remain readable.
+- Support responsive chart sizing on mobile and desktop.
+- Prevent charts from being clipped or overflowing their containers.
+
+Do not duplicate chart data or create a separate, inconsistent chart implementation.
+
+Reuse the existing chart library and components.
+
+---
+
+# PHASE 6 — Better AI Code Response UI
+
+### Problem
+
+When AI generates code, it currently does not have a sufficiently polished code-display experience.
+
+### Requirements
+
+Create a professional code block component for AI-generated code.
+
+The code block should look like a modern developer terminal/editor interface.
+
+#### Visual design
+
+- Dark terminal/editor-style background.
+- Clear monospace typography.
+- Proper syntax highlighting when the language is known.
+- Language label in the header.
+- Optional filename display when supplied by the AI.
+- Distinct visual separation between code and normal AI response text.
+- Horizontal scrolling for long lines without breaking the entire chat layout.
+- Vertical scrolling for large code blocks.
+- Responsive design.
+
+#### Copy functionality
+
+Add a Copy button to every code block.
+
+Expected behavior:
+- Copy the complete code content.
+- Show a temporary "Copied" confirmation.
+- Handle clipboard errors gracefully.
+- Do not copy language labels, line numbers, or decorative UI.
+- Keep the copy button accessible on desktop and mobile.
+
+#### Additional improvements
+
+- Support multiple code blocks in one response.
+- Support fenced Markdown code blocks.
+- Correctly detect language identifiers such as:
+  - javascript
+  - typescript
+  - python
+  - java
+  - cpp
+  - c
+  - sql
+  - bash
+  - json
+  - html
+  - css
+  - jsx
+  - tsx
+- Preserve normal Markdown formatting for explanations, lists, and headings.
+- Ensure code formatting does not break streaming AI responses.
+- Ensure incomplete code blocks during streaming are handled gracefully.
+- Do not execute generated code automatically.
+
+Reuse existing Markdown rendering libraries if possible. Add a dependency only if there is a clear need.
+
+Expected result: AI responses should feel like a professional AI coding assistant, with clean explanations and well-formatted code blocks.
+
+---
+
+# PHASE 7 — Code Quality & Performance Optimization
+
+### Goal
+
+Improve maintainability, performance, and reliability without changing the application's behavior.
+
+Inspect the complete codebase and identify genuine optimization opportunities.
+
+### Frontend
+
+- Identify unnecessary React re-renders.
+- Review state management.
+- Review useEffect dependencies.
+- Remove duplicate logic.
+- Reuse components and utilities.
+- Optimize expensive computations.
+- Lazy-load appropriate pages and heavy components.
+- Optimize large lists and chat history rendering where needed.
+- Remove unused imports and genuinely unused code.
+- Improve TypeScript types.
+- Avoid unnecessary `any` types.
+- Improve error boundaries and loading states.
+- Ensure API requests are not unnecessarily duplicated.
+- Ensure cleanup of event listeners and subscriptions.
+
+### Backend
+
+- Review Express routes and middleware.
+- Identify duplicated business logic.
+- Improve error handling.
+- Validate incoming requests.
+- Ensure proper authentication middleware.
+- Ensure user-specific database queries cannot expose another user's data.
+- Review database queries and connection handling.
+- Prevent unnecessary repeated database calls.
+- Review logging and error reporting.
+- Avoid exposing internal stack traces or secrets to clients.
+
+### Security
+
+- Never expose API keys in frontend bundles.
+- Verify protected API routes.
+- Verify Supabase JWT/session validation.
+- Review CORS configuration.
+- Avoid trusting user IDs supplied directly by the client.
+- Validate all important inputs.
+- Keep sensitive configuration in environment variables.
+
+### Performance
+
+- Avoid introducing unnecessary packages.
+- Keep the application bundle reasonably small.
+- Avoid unnecessary polling.
+- Handle API errors and retries carefully.
+- Avoid retry loops that can overload the backend.
+- Review long-running requests and streaming behavior.
+
+### Important
+
+Do not perform broad refactoring just for code cleanliness.
+
+Only make changes that have a clear technical benefit and do not risk existing functionality.
+
+---
+
+# PHASE 8 — Testing & Production Readiness
+
+After completing the improvements, test the application thoroughly.
+
+### Functional testing
+
+- Sign in
+- Sign up
+- Email verification
+- Resend verification email
+- Sign out
+- Session persistence
+- Dashboard loading
+- User profile loading
+- User statistics
+- Creating conversations
+- Retrieving conversations
+- Sending AI messages
+- Streaming AI responses
+- Displaying code blocks
+- Copying code
+- Chart expansion
+- Browser back/forward
+- Direct route access
+- Mobile sidebar behavior
+
+### Deployment testing
+
+Check compatibility with:
+
+- Vercel frontend deployment
+- Render backend deployment
+- Supabase authentication and database
+
+Verify:
+- Environment variable usage.
+- API base URL configuration.
+- CORS behavior.
+- Production route handling.
+- Authentication redirect URLs.
+- No localhost URLs accidentally used in production.
+- No secrets committed to the repository.
+
+Do not assume that a successful local build means production is working.
+
+Run available project checks:
+- TypeScript checks
+- Linting, if configured
+- Production build
+- Relevant automated tests
+
+Fix errors introduced by your changes.
+
+---
+
+# EXECUTION STRATEGY
+
+Work in the following order:
+
+1. Inspect the repository and understand the current architecture.
+2. Create a concise implementation plan with the files likely to be affected.
+3. Identify any existing bugs that could affect the requested improvements.
+4. Implement Phase 1.
+5. Test Phase 1 before proceeding.
+6. Implement Phase 2 and test it.
+7. Continue phase by phase through Phase 8.
+
+You may combine small related changes when appropriate, but do not skip testing between major phases.
+
+### Git safety
+
+- Inspect the current branch and working tree before modifying files.
+- Never overwrite or discard existing user changes.
+- Work on a separate feature branch if possible.
+- Make changes in manageable commits.
+- Do not merge or deploy to production without my approval.
+
+### Reporting
+
+After each phase, report:
+
+1. What was changed.
+2. Which files were modified.
+3. What bugs were fixed.
+4. What tests were performed.
+5. Whether the tests passed.
+6. Whether any manual configuration is still required.
+7. Any known limitations.
+
+If something requires access to Supabase, Vercel, Render, or an external email provider, do not pretend you completed it. Explain the exact manual action required.
+
+## FINAL OBJECTIVE
+
+Make KEEN-AI a stable, polished, responsive, and production-ready AI productivity application.
+
+Prioritize:
+- Reliability
+- Mobile usability
+- Authentication correctness
+- Professional AI chat experience
+- Clean code
+- Performance
+- Security
+
+Most importantly, preserve the functionality that already works.
+
+Start with repository inspection and the implementation plan. Do not rush into changing multiple unrelated files before understanding the existing implementation.

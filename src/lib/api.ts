@@ -1,15 +1,20 @@
 import { supabase } from "./supabase";
 
 /**
- * Local development uses Vite's /api proxy.
- * Production may set VITE_API_BASE_URL to the Express API origin.
+ * In development the Vite proxy forwards `/api` to the Express server, so this
+ * is empty. In production (Vercel) set `VITE_API_BASE_URL` to the Render API
+ * origin, e.g. `https://keen-ai-api.onrender.com`.
  */
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
-const BASE = `${API_BASE_URL}/api`;
+export const API_BASE = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""
+)
+  .trim()
+  .replace(/\/$/, "");
 
+/** Absolute URL for an API path such as `/artifacts` or `/ai/conversations`. */
 export function apiUrl(path: string): string {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${BASE}${normalizedPath}`;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE}/api${normalized}`;
 }
 
 /** Returns an Authorization header for the current Supabase session, if any. */
@@ -19,36 +24,49 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function readError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === "string") return body.error;
+  } catch {
+    // Response was not JSON; fall back to a generic message.
+  }
+  return fallback;
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(apiUrl(path), init);
+  if (!res.ok) {
+    const method = init.method ?? "GET";
+    throw new Error(await readError(res, `${method} ${path} failed (${res.status})`));
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(apiUrl(path), { headers: { ...(await getAuthHeaders()) } });
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`);
-  return res.json();
+  return request<T>(path, { headers: { ...(await getAuthHeaders()) } });
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(apiUrl(path), {
+  return request<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await getAuthHeaders()) },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`);
-  return res.json();
 }
 
 export async function apiPut<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(apiUrl(path), {
+  return request<T>(path, {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...(await getAuthHeaders()) },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`);
-  return res.json();
 }
 
 export async function apiDelete(path: string): Promise<void> {
-  const res = await fetch(apiUrl(path), {
+  await request<void>(path, {
     method: "DELETE",
     headers: { ...(await getAuthHeaders()) },
   });
-  if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`);
 }

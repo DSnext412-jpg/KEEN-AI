@@ -2,9 +2,10 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Plus, Trash2, Send, User, Bot, Menu, X, BookmarkPlus } from "lucide-react";
-import { apiGet, apiPost, apiDelete, apiUrl, getAuthHeaders } from "../lib/api";
+import { apiGet, apiPost, apiDelete, getAuthHeaders, apiUrl } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Markdown } from "../components/markdown";
 import { cn } from "../lib/utils";
 import { toast } from "sonner";
 
@@ -55,14 +56,61 @@ function TypingIndicator() {
   );
 }
 
+/** Reads `?conversation=<id>` so a refresh keeps the selected conversation. */
+function readConversationId(): number | null {
+  const raw = new URLSearchParams(window.location.search).get("conversation");
+  if (!raw) return null;
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 export default function Chat() {
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(() => readConversationId());
   const [input, setInput] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Keep the selected conversation in the URL without adding history entries,
+  // so refresh and deep links restore it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (activeId === null) params.delete("conversation");
+    else params.set("conversation", String(activeId));
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [activeId]);
+
+  // Browser back/forward can restore a different ?conversation value.
+  useEffect(() => {
+    const onPopState = () => setActiveId(readConversationId());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // On small screens the conversation list is an off-canvas drawer: lock the
+  // page behind it and close it with Escape.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    if (window.matchMedia("(min-width: 768px)").matches) return;
+
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sidebarOpen]);
 
   const { data: conversations } = useQuery({
     queryKey: ["conversations"],
@@ -85,10 +133,11 @@ export default function Chat() {
 
   const deleteConv = useMutation({
     mutationFn: (id: number) => apiDelete(`/ai/conversations/${id}`),
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      if (activeId) queryClient.invalidateQueries({ queryKey: ["conversation", activeId] });
-      setActiveId(null);
+      // Only close the open conversation if it was the one deleted.
+      if (activeId === id) setActiveId(null);
+      else if (activeId) queryClient.invalidateQueries({ queryKey: ["conversation", activeId] });
     },
   });
 
@@ -104,8 +153,10 @@ export default function Chat() {
   }, []);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConv?.messages, streamingContent]);
+    // Smooth scrolling per token queues animations; jump while streaming and
+    // smooth-scroll once the final message lands.
+    messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth" });
+  }, [activeConv?.messages, streamingContent, isStreaming]);
 
   const conversationTokens = useMemo(
     () => (activeConv?.messages ?? []).reduce((sum, msg) => sum + (msg.totalTokens ?? 0), 0),
@@ -180,16 +231,40 @@ export default function Chat() {
   }, [input, activeId, isStreaming, queryClient, refetchConv]);
 
   return (
-    <div className="flex h-[calc(100vh-7rem)] gap-4">
-      <div
+    <div className="relative flex h-[calc(100dvh-7rem)] gap-0 md:gap-4">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm md:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
         className={cn(
-          "flex w-72 shrink-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card/40 backdrop-blur-sm transition-all",
-          sidebarOpen ? "block" : "hidden md:hidden",
+          "w-72 shrink-0 flex-col overflow-hidden border-border/60 bg-card/40 backdrop-blur-sm",
+          "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:h-full max-md:rounded-r-xl max-md:border-r max-md:bg-card",
+          "md:flex md:rounded-xl md:border",
+          sidebarOpen ? "flex" : "hidden md:flex",
         )}
+        aria-label="Conversations"
       >
+        <div className="flex h-12 items-center justify-between border-b border-border/50 px-3 md:hidden">
+          <span className="text-sm font-semibold">Conversations</span>
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+            aria-label="Close conversations"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
         <div className="border-b border-border/50 p-3">
           <Button
-            onClick={() => createConv.mutate()}
+            onClick={() => {
+              createConv.mutate();
+              setSidebarOpen(false);
+            }}
             className="w-full"
             variant="glow"
             size="sm"
@@ -214,7 +289,10 @@ export default function Chat() {
                   ? "bg-foreground/10 text-foreground"
                   : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
               )}
-              onClick={() => setActiveId(conv.id)}
+              onClick={() => {
+                setActiveId(conv.id);
+                setSidebarOpen(false);
+              }}
             >
               <MessageSquare className="h-4 w-4 shrink-0" />
               <span className="flex-1 truncate">{conv.title}</span>
@@ -236,19 +314,23 @@ export default function Chat() {
             </p>
           )}
         </div>
-      </div>
-
-      <button
-        onClick={() => setSidebarOpen(!sidebarOpen)}
-        className="fixed bottom-4 left-4 z-10 rounded-full bg-primary p-3 text-primary-foreground shadow-lg cursor-pointer md:hidden"
-      >
-        {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-      </button>
+      </aside>
 
       <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border/60 bg-card/40 backdrop-blur-sm">
         {!activeId ? (
-          <div className="flex flex-1 items-center justify-center">
-            <div className="space-y-4 text-center">
+          <>
+            <div className="flex h-12 items-center border-b border-border/50 px-3 md:hidden">
+              <button
+                onClick={() => setSidebarOpen(true)}
+                className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+                aria-label="Open conversations"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <span className="ml-2 text-sm font-medium">Chat</span>
+            </div>
+            <div className="flex flex-1 items-center justify-center p-4">
+              <div className="space-y-4 text-center">
               <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-border/60 bg-foreground/5">
                 <div className="animate-spin-slow absolute inset-0 rounded-2xl border border-dashed border-foreground/20" />
                 <Bot className="h-8 w-8 text-foreground" />
@@ -257,15 +339,30 @@ export default function Chat() {
               <p className="mx-auto max-w-sm text-sm text-muted-foreground">
                 Select a conversation or start a new one
               </p>
-              <Button onClick={() => createConv.mutate()} variant="glow" loading={createConv.isPending}>
+              <Button
+                onClick={() => {
+                  createConv.mutate();
+                  setSidebarOpen(false);
+                }}
+                variant="glow"
+                loading={createConv.isPending}
+              >
                 <Plus className="h-4 w-4" /> Start New Conversation
               </Button>
+              </div>
             </div>
-          </div>
+          </>
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-border/50 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-border/50 px-3 py-3 sm:px-4">
               <div className="flex min-w-0 items-center gap-2">
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground md:hidden"
+                  aria-label="Open conversations"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground animate-pulse" />
                 <span className="truncate text-sm font-medium">
                   {activeConv?.title || "Conversation"}
@@ -297,13 +394,13 @@ export default function Chat() {
                     )}
                     <div
                       className={cn(
-                        "max-w-[75%] whitespace-pre-wrap rounded-xl px-4 py-2.5 text-sm",
+                        "max-w-[85%] rounded-xl px-4 py-2.5 text-sm sm:max-w-[75%]",
                         msg.role === "user"
-                          ? "bubble-user bg-primary text-primary-foreground"
+                          ? "bubble-user whitespace-pre-wrap bg-primary text-primary-foreground"
                           : "border border-border/60 bg-muted/60",
                       )}
                     >
-                      {msg.content}
+                      {msg.role === "assistant" ? <Markdown content={msg.content} /> : msg.content}
                       {msg.role === "assistant" && msg.totalTokens != null && (
                         <div className="mt-2 flex items-center gap-2 border-t border-border/40 pt-1.5 font-mono text-[10px] text-muted-foreground">
                           <span title="Prompt tokens">↑ {formatTokens(msg.promptTokens ?? 0)}</span>
@@ -342,7 +439,7 @@ export default function Chat() {
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-foreground/5 text-foreground">
                       <Bot className="h-4 w-4" />
                     </div>
-                    <div className="max-w-[75%] whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/60 px-4 py-2.5 text-sm">
+                    <div className="max-w-[85%] whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/60 px-4 py-2.5 text-sm sm:max-w-[75%]">
                       {streamingContent}
                       <span className="animate-blink ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 bg-foreground/70" />
                     </div>

@@ -1,4 +1,4 @@
-import { apiUrl, getAuthHeaders } from "./api";
+import { getAuthHeaders, apiUrl } from "./api";
 
 export type ArtifactKind = "note" | "code" | "pdf";
 
