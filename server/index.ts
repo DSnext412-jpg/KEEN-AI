@@ -7,7 +7,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { and, eq, sql, desc, type SQL } from "drizzle-orm";
 import { getDb, conversations, messages, userProfiles, artifacts } from "./db.js";
-import { requireAuth } from "./auth.js";
+import { authRouter, requireAuth } from "./auth.js";
 import { streamChatCompletion, type ChatMessage, type TokenUsage } from "./nvidia.js";
 import { renderTextPdf } from "./pdf.js";
 
@@ -151,7 +151,16 @@ app.get("/api/healthz", (_req, res) => {
 
 app.use("/api", globalLimiter);
 
-// Conversations (all routes below require a valid Supabase session)
+// Authentication endpoints receive a stricter per-IP limit to slow password guessing.
+app.use("/api/auth", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many authentication attempts. Please wait 15 minutes." },
+}), authRouter);
+
+// Conversations (all routes below require a valid KEEN AI username/password session)
 app.get("/api/ai/conversations", requireAuth, async (req, res) => {
   try {
     const result = await getDb()
