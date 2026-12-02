@@ -44,7 +44,8 @@ export default function Settings() {
       setBio(profile.bio || "");
       return;
     }
-    // Seed the form from the account display name until a profile is saved.\n    const metaName = user?.displayName ?? "";
+    // Seed the form from the account display name until a profile is saved.
+    const metaName = user?.displayName ?? "";
     if (metaName) setDisplayName((current) => current || metaName);
   }, [profile, user]);
 
