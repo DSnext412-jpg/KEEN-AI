@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, timestamp, primaryKey, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, index } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
