@@ -62,7 +62,7 @@ Smart Response
 | Category | Technology |
 |----------|------------|
 | Frontend | React + TypeScript |
-| Backend | Supabase |
+| Backend | Express + Supabase PostgreSQL |
 | AI | NVIDIA NIM |
 | Styling | Tailwind CSS |
 | Deployment | Vercel |
@@ -112,30 +112,19 @@ cp .env.example .env
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy so rate limiting sees real IPs |
 | `DATABASE_URL` | PostgreSQL connection string (conversations, messages, profiles) |
 | `NVIDIA_API_KEY` | NVIDIA NIM API key for the AI chat (starts with `nvapi-`) |
-| `VITE_SUPABASE_URL` | Supabase project URL (authentication) |
-| `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key (authentication) |
+| `VITE_SUPABASE_URL` | Supabase project URL (one-time migration of existing accounts) |
+| `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key (one-time migration of existing accounts) |
 | `VITE_API_BASE_URL` | Express API origin for production, e.g. `https://keen-ai-api.onrender.com` (leave empty in development — Vite proxies `/api`) |
 
-The API also accepts optional `SUPABASE_URL` / `SUPABASE_ANON_KEY` (they fall
-back to the `VITE_` values above) for verifying access tokens server-side.
+The API uses `DATABASE_URL` for username/password accounts and app data. `SUPABASE_URL` / `SUPABASE_ANON_KEY` on Render and the `VITE_SUPABASE_*` values on Vercel are retained only for the one-time migration flow for existing Supabase Auth users. New accounts and normal sign-ins do not use Supabase Auth or email.
 
-The app boots without these values (the landing page and login UI render), but
-authentication, chat persistence and AI replies require real credentials.
+The app boots without Supabase migration credentials, but existing users will need them to link an old account. Database and AI features still require `DATABASE_URL` and `NVIDIA_API_KEY`.
 
-### 3. Configure Supabase
+### 3. Existing account migration (optional)
 
-In your Supabase project:
+New KEEN AI accounts use a username and password directly; they do not require an email address, verification email, or Supabase Auth signup. Existing users can choose **Link your old account** on the login page. They must have an active old Supabase session or verify ownership once with their old email/password, then choose a new username and password. The original Supabase user ID is retained so existing conversations, notes, and profile data remain attached.
 
-1. **Authentication → Providers → Email** — make sure Email is enabled.
-2. For local development, turn **Confirm email** off. Otherwise new accounts
-   must click the confirmation link before they can sign in.
-3. **Authentication → URL Configuration** — set the **Site URL** to
-   `http://localhost:5173` and add `http://localhost:5173/**` to **Redirect URLs**.
-4. Copy the **Project URL** and **Publishable (anon) key** from
-   **Project Settings → API** into `.env`.
-
-Never expose the `service_role` / secret key in the frontend — only the
-publishable/anon key is browser-safe.
+For this one-time migration only, keep the Supabase Email provider enabled and configure the project URL and publishable/anon key on Vercel (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) and Render (`SUPABASE_URL`, `SUPABASE_ANON_KEY`). Never expose the `service_role` / secret key in the frontend.
 
 ### 4. Create the database tables
 
@@ -182,8 +171,8 @@ The app is deployed as three services:
 
   | Variable | Value |
   |----------|-------|
-  | `VITE_SUPABASE_URL` | your Supabase project URL |
-  | `VITE_SUPABASE_ANON_KEY` | your Supabase anon/public key |
+  | `VITE_SUPABASE_URL` | your Supabase project URL (existing-account migration only) |
+  | `VITE_SUPABASE_ANON_KEY` | your Supabase anon/public key (existing-account migration only) |
   | `VITE_API_BASE_URL` | `https://keen-ai-api.onrender.com` |
 
 `vercel.json` adds an SPA rewrite so deep links such as `/dashboard` and
@@ -205,13 +194,11 @@ The app is deployed as three services:
   | `NVIDIA_API_KEY` | NVIDIA NIM API key |
   | `CORS_ORIGIN` | `https://keenai.vercel.app` |
   | `TRUST_PROXY` | `1` (Render terminates TLS) |
-  | `SUPABASE_URL` | your Supabase project URL |
-  | `SUPABASE_ANON_KEY` | your Supabase anon/public key |
+  | `SUPABASE_URL` | your Supabase project URL (existing-account migration only) |
+  | `SUPABASE_ANON_KEY` | your Supabase anon/public key (existing-account migration only) |
   | `PORT` | leave unset — Render provides it |
 
-The API verifies every Supabase access token with `supabase.auth.getUser()`,
-so `SUPABASE_URL` / `SUPABASE_ANON_KEY` must be set on Render or protected
-routes return `401`.
+The API uses database-backed KEEN AI sessions for protected routes. Supabase credentials are only needed on Render while users are migrating old accounts.
 
 ### Supabase (production URLs)
 
@@ -221,24 +208,18 @@ In **Authentication → URL Configuration** set:
 - **Redirect URLs:** `https://keenai.vercel.app/**` and
   `http://localhost:5173/**`
 
-The verification email link lands on `/auth/callback`, which completes sign-in
-and forwards the user to their intended page. Configure custom SMTP for
-reliable delivery; Supabase's built-in sender is rate-limited.
+New username/password accounts do not use confirmation emails. The old Supabase Email provider is used only to verify ownership during legacy account migration.
 
 ---
 
 ## 🔐 Security
 
-- **Every API route requires a valid Supabase session.** The browser sends the
-  access token as `Authorization: Bearer <token>`; the server verifies it with
-  Supabase Auth and derives the user id from the token — never from the request.
+- **Every protected API route requires a valid KEEN AI session.** Passwords are hashed with Node.js scrypt and never stored in plaintext. Random session tokens are stored as SHA-256 hashes and expire after 30 days; the server derives the user id from the verified session, never from the request.
 - **Conversations and messages are scoped per user** (`conversations.user_id`),
   so one account can never read, delete, or continue another account's chats.
-- **Supabase RLS is enabled with no policies** on the app tables, so the public
-  anon/publishable key cannot read or write them directly via the REST API.
+- **Supabase RLS is enabled with no policies** on the app tables, so the public anon/publishable key cannot read or write them directly via the REST API. Authentication accounts and sessions are stored in separate RLS-protected tables.
 - **CORS is allow-listed** to `CORS_ORIGIN` (defaults to the local dev origin).
-- **Rate limiting** is applied to the API (300 req / 15 min per IP) and more
-  tightly to the paid AI endpoint (30 messages / min per user).
+- **Rate limiting** is applied to the API and more tightly to authentication endpoints (20 attempts / 15 min per IP) and the paid AI endpoint (30 messages / min per user).
 - **Errors are generic** on the wire; details are logged only on the server.
 - The `service_role` / secret key must never be shipped to the browser.
 
