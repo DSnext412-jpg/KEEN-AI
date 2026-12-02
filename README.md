@@ -126,7 +126,11 @@ New KEEN AI accounts use a username and password directly; they do not require a
 
 For this one-time migration only, keep the Supabase Email provider enabled and configure the project URL and publishable/anon key on Vercel (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) and Render (`SUPABASE_URL`, `SUPABASE_ANON_KEY`). Never expose the `service_role` / secret key in the frontend.
 
-### 4. Create the database tables
+### 4. Create or update the database tables
+
+Run this once against the existing Supabase PostgreSQL database before deploying the new API version. The schema uses `CREATE TABLE IF NOT EXISTS` and adds the new auth tables without deleting existing app data.
+
+
 
 ```bash
 npm run db:init
