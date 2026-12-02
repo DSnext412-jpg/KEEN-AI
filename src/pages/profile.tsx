@@ -24,9 +24,7 @@ export default function Profile() {
     enabled: !!user?.id,
   });
 
-  // Fall back to the name captured during sign-up until the profile is saved.
-  const metadataName =
-    typeof user?.user_metadata?.display_name === "string" ? user.user_metadata.display_name : "";
+  // Fall back to the account display name until the profile is saved.\n  const metadataName = user?.displayName ?? "";
   const displayName = profile?.displayName || metadataName || "User";
 
   return (
@@ -41,7 +39,7 @@ export default function Profile() {
               <Avatar src={profile?.avatarUrl} fallback={displayName} className="h-20 w-20 ring-4 ring-background" />}
             <div className="pb-1">
               {profileLoading ? <Skeleton className="h-6 w-40" /> : <h2 className="text-xl font-bold">{displayName}</h2>}
-              <p className="text-sm text-muted-foreground">{user?.email}</p>
+              <p className="text-sm text-muted-foreground">@{user?.username}</p>
             </div>
           </div>
         </div>
