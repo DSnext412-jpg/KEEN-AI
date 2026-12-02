@@ -63,12 +63,12 @@ function NavLinks({
 }
 
 function AccountBlock({
-  email,
+  username,
   profile,
   displayName,
   onSignOut,
 }: {
-  email?: string;
+  username?: string;
   profile?: AccountProfile;
   displayName?: string;
   onSignOut: () => void;
@@ -78,11 +78,11 @@ function AccountBlock({
       <div className="flex items-center gap-3">
         <Avatar
           src={profile?.avatarUrl ?? undefined}
-          fallback={profile?.displayName || displayName || email?.charAt(0) || "U"}
+          fallback={profile?.displayName || displayName || username?.charAt(0) || "U"}
           className="ring-1 ring-border"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{email}</p>
+          <p className="truncate text-sm font-medium">@{username}</p>
           <p className="text-xs text-muted-foreground">Signed in</p>
         </div>
         <button
@@ -111,10 +111,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     enabled: !!user?.id,
   });
 
-  // The name entered during sign-up lives in Supabase user metadata until the
-  // profile row is first saved, so fall back to it for display.
-  const metadataName =
-    typeof user?.user_metadata?.display_name === "string" ? user.user_metadata.display_name : undefined;
+  const metadataName = user?.displayName ?? undefined;
 
   useEffect(() => {
     const el = mainRef.current;
@@ -171,7 +168,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <NavLinks location={location} onNavigate={() => setMobileOpen(false)} />
 
         <AccountBlock
-          email={user?.email}
+          username={user?.username}
           profile={profile}
           displayName={metadataName}
           onSignOut={signOut}
@@ -194,7 +191,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <Avatar
           src={profile?.avatarUrl ?? undefined}
-          fallback={profile?.displayName || metadataName || user?.email?.charAt(0) || "U"}
+          fallback={profile?.displayName || metadataName || user?.username?.charAt(0) || "U"}
           className="h-8 w-8"
         />
       </header>
@@ -239,7 +236,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <NavLinks location={location} onNavigate={() => setMobileOpen(false)} />
 
               <AccountBlock
-                email={user?.email}
+                username={user?.username}
                 profile={profile}
                 displayName={metadataName}
                 onSignOut={signOut}

@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { getAuthToken } from "./auth-session";
 
 /**
  * In development the Vite proxy forwards `/api` to the Express server, so this
@@ -17,10 +17,9 @@ export function apiUrl(path: string): string {
   return `${API_BASE}/api${normalized}`;
 }
 
-/** Returns an Authorization header for the current Supabase session, if any. */
+/** Returns the KEEN AI session token for protected API requests. */
 export async function getAuthHeaders(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 

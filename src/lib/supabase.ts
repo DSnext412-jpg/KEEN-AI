@@ -8,7 +8,7 @@ export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 if (!isSupabaseConfigured) {
   console.warn(
     "[KEEN AI] Supabase is not configured. Set VITE_SUPABASE_URL and " +
-      "VITE_SUPABASE_ANON_KEY in .env to enable authentication.",
+      "VITE_SUPABASE_ANON_KEY in .env for existing-account migration.",
   );
 }
 
