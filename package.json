@@ -12,7 +12,8 @@
     "start": "cross-env NODE_ENV=production tsx server/index.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
-    "db:init": "tsx server/init-db.ts"
+    "db:init": "tsx server/init-db.ts",
+    "rag:backfill": "tsx server/rag-backfill.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -28,8 +29,11 @@
     "framer-motion": "^14.14.0",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.83.0",
+    "mammoth": "^1.13.0",
+    "multer": "^2.5.0",
     "next-themes": "^0.4.6",
     "pdf-lib": "^1.17.1",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -45,6 +49,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",

@@ -28,7 +28,9 @@ Whether you need to chat with AI, summarize documents, manage notes, automate ta
 - 🤖 AI Chat Assistant
 - 🔢 Token usage — per message, per conversation and account-wide
 - 🗂 Data Library — notes, code files and PDF export
-- 📄 PDF Summarizer
+- 🔎 Retrieval-augmented answers — chat can cite your own notes, files and past chats
+- 📄 Document ingestion — upload PDF, DOCX, TXT or MD and index it for search
+- 🧠 Knowledge search — semantic + keyword search across saved data
 - 📝 Smart Notes
 - 📂 File Search
 - 🎤 Voice Commands
@@ -61,11 +63,12 @@ Smart Response
 
 | Category | Technology |
 |----------|------------|
-| Frontend | React + TypeScript |
-| Backend | Supabase |
-| AI | NVIDIA NIM |
-| Styling | Tailwind CSS |
-| Deployment | Vercel |
+| Frontend | React + TypeScript + Vite + Tailwind |
+| Backend | Express + Drizzle ORM |
+| Database | Supabase Postgres + pgvector |
+| AI | NVIDIA NIM (chat + embeddings) |
+| Auth | Supabase Auth |
+| Deployment | Vercel + Render |
 
 ---
 
@@ -111,7 +114,11 @@ cp .env.example .env
 | `CORS_ORIGIN` | Comma-separated browser origins allowed to call the API |
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy so rate limiting sees real IPs |
 | `DATABASE_URL` | PostgreSQL connection string (conversations, messages, profiles) |
-| `NVIDIA_API_KEY` | NVIDIA NIM API key for the AI chat (starts with `nvapi-`) |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key for chat and embeddings (starts with `nvapi-`) |
+| `NVIDIA_EMBED_MODEL` | Optional embedding model override (default `nvidia/nemotron-3.5-embed-1b`, 2048 dims) |
+| `RAG_TOP_K` | Optional number of knowledge chunks retrieved per question (default `6`) |
+| `RAG_MIN_SCORE` | Optional cosine-similarity floor for vector hits (default `0.2`) |
+| `UPLOAD_MAX_BYTES` | Optional upload limit for PDF/DOCX/TXT/MD ingestion (default 10 MB) |
 | `VITE_SUPABASE_URL` | Supabase project URL (authentication) |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key (authentication) |
 | `VITE_API_BASE_URL` | Express API origin for production, e.g. `https://keen-ai-api.onrender.com` (leave empty in development — Vite proxies `/api`) |
@@ -143,6 +150,16 @@ publishable/anon key is browser-safe.
 npm run db:init
 ```
 
+This also enables the `vector` extension and creates the RAG tables
+(`knowledge_chunks`, `uploads`). It is safe to re-run.
+
+To index existing notes/files/chats after enabling RAG:
+
+```bash
+npm run rag:backfill
+# or: npm run rag:backfill -- --force --no-conversations
+```
+
 ### 5. Run the app
 
 ```bash
@@ -159,6 +176,8 @@ npm run dev
 | `npm run build` | Typecheck and build the frontend into `dist/` |
 | `npm start` | Run the production server (serves `dist/` + API) |
 | `npm run typecheck` | Typecheck frontend and server |
+| `npm run db:init` | Apply the schema (tables, pgvector, indexes, RLS) |
+| `npm run rag:backfill` | Index existing artifacts and conversations for RAG |
 | `npm run preview` | Preview the production build |
 
 ---
@@ -237,8 +256,14 @@ reliable delivery; Supabase's built-in sender is rate-limited.
 - **Supabase RLS is enabled with no policies** on the app tables, so the public
   anon/publishable key cannot read or write them directly via the REST API.
 - **CORS is allow-listed** to `CORS_ORIGIN` (defaults to the local dev origin).
-- **Rate limiting** is applied to the API (300 req / 15 min per IP) and more
-  tightly to the paid AI endpoint (30 messages / min per user).
+- **Rate limiting** is applied to the API (600 req / 15 min per IP), more
+  tightly to the paid AI endpoint (30 messages / min per user), and separately
+  to knowledge search/reindex (30 / min per user) and uploads (20 / 15 min).
+- **RAG is opt-out per conversation.** "Use my data" can be toggled off, and
+  uploaded binaries are deleted from Postgres once their text is extracted.
+- **Knowledge data stays scoped per user**, both in SQL (`user_id`) and in the
+  vector query. Retrieved text is sent to NVIDIA only to compute embeddings and
+  to answer the question.
 - **Errors are generic** on the wire; details are logged only on the server.
 - The `service_role` / secret key must never be shipped to the browser.
 
@@ -253,7 +278,7 @@ reliable delivery; Supabase's built-in sender is rate-limited.
 - ✅ Data Library (notes, code, PDF export)
 - ✅ Smart Notes
 - ✅ Calculator
-- 🚧 Document AI
+- ✅ RAG — citations, document upload and knowledge search
 - 🚧 Automation
 - 🚧 Voice Assistant
 - 🔜 Plugin System

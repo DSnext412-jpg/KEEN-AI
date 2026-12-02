@@ -1,13 +1,25 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { StickyNote, Code2, FileText, Download, Trash2, Pencil, Search } from "lucide-react";
-import { apiGet, apiPost, apiPut, apiDelete } from "../lib/api";
+import {
+  StickyNote,
+  Code2,
+  FileText,
+  Download,
+  Trash2,
+  Pencil,
+  Search,
+  Upload,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
+import { apiGet, apiPost, apiPut, apiDelete, apiUpload } from "../lib/api";
 import {
   downloadArtifact,
   artifactExtension,
   type Artifact,
   type ArtifactKind,
+  type RagSource,
 } from "../lib/artifacts";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -58,12 +70,25 @@ const emptyForm = (kind: ArtifactKind): FormState => ({
   language: kind === "code" ? "typescript" : "",
 });
 
+/** Monochrome indexing state shown as a dot plus a label. */
+function indexingMeta(status: Artifact["embeddingStatus"]): {
+  label: string;
+  dot: string;
+} {
+  if (status === "ready") return { label: "Indexed", dot: "bg-foreground/70" };
+  if (status === "failed") return { label: "Index failed", dot: "bg-foreground/25" };
+  return { label: "Indexing…", dot: "bg-foreground/45 animate-pulse" };
+}
+
 export default function Data() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<"all" | ArtifactKind>("all");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
   const [preview, setPreview] = useState<Artifact | null>(null);
+  const [knowledgeQuery, setKnowledgeQuery] = useState("");
+  const [knowledgeResults, setKnowledgeResults] = useState<RagSource[] | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: artifacts, isLoading } = useQuery({
     queryKey: ["artifacts"],
@@ -101,6 +126,37 @@ export default function Data() {
       setPreview(null);
     },
     onError: () => toast.error("Could not delete"),
+  });
+
+  const reindexMutation = useMutation({
+    mutationFn: (id: number) =>
+      apiPost<{ artifact: Artifact; indexed: number }>(`/artifacts/${id}/reindex`, {}),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["artifacts"] });
+      setPreview((current) => (current?.id === data.artifact.id ? data.artifact : current));
+      toast.success(
+        `Reindexed ${data.indexed} chunk${data.indexed === 1 ? "" : "s"}`,
+      );
+    },
+    onError: () => toast.error("Could not reindex"),
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) =>
+      apiUpload<{ artifact: Artifact }>("/uploads", file),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["artifacts"] });
+      toast.success(`Uploaded "${data.artifact.title}"`);
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Upload failed"),
+  });
+
+  const knowledgeSearch = useMutation({
+    mutationFn: (query: string) =>
+      apiPost<{ results: RagSource[] }>("/rag/search", { query, k: 6 }),
+    onSuccess: (data) => setKnowledgeResults(data.results),
+    onError: () => toast.error("Knowledge search failed"),
   });
 
   const counts = useMemo(() => {
@@ -168,6 +224,25 @@ export default function Data() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) uploadMutation.mutate(file);
+              event.target.value = "";
+            }}
+          />
+          <Button
+            variant="outline"
+            onClick={() => fileInputRef.current?.click()}
+            loading={uploadMutation.isPending}
+            title="Upload a PDF, DOCX, TXT or MD file"
+          >
+            <Upload className="h-4 w-4" /> Upload
+          </Button>
           <Button variant="outline" onClick={() => setForm(emptyForm("note"))}>
             <StickyNote className="h-4 w-4" /> New Note
           </Button>
@@ -209,6 +284,61 @@ export default function Data() {
         </div>
       </div>
 
+      <div className="rounded-xl border border-border/60 bg-card/40 p-3 sm:p-4">
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const query = knowledgeQuery.trim();
+            if (query) knowledgeSearch.mutate(query);
+          }}
+        >
+          <div className="relative flex-1">
+            <Sparkles className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={knowledgeQuery}
+              onChange={(event) => setKnowledgeQuery(event.target.value)}
+              placeholder="Ask your knowledge base (semantic search)..."
+              className="pl-9"
+            />
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            loading={knowledgeSearch.isPending}
+            disabled={!knowledgeQuery.trim()}
+          >
+            <Search className="h-4 w-4" /> Search
+          </Button>
+        </form>
+
+        {knowledgeResults && (
+          <div className="mt-3 border-t border-border/40 pt-3">
+            {knowledgeResults.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No indexed matches yet. Create or upload data, then try a different question.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {knowledgeResults.map((result) => (
+                  <li key={`${result.type}-${result.id}-${result.ref}`} className="text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="font-mono text-foreground/70">[{result.ref}]</span>
+                      <span className="font-medium text-foreground">{result.title}</span>
+                      <span className="capitalize">{result.type}</span>
+                      <span className="ml-auto font-mono">
+                        {(result.score * 100).toFixed(0)}% match
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-muted-foreground">{result.snippet}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
@@ -243,7 +373,16 @@ export default function Data() {
                       {Meta.label}
                       {artifact.language ? ` · ${artifact.language}` : ""}
                     </span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                    <span className="flex items-center gap-2 shrink-0 text-[10px] text-muted-foreground">
+                      {(() => {
+                        const indexing = indexingMeta(artifact.embeddingStatus);
+                        return (
+                          <span className="flex items-center gap-1" title={`${indexing.label} for search`}>
+                            <span className={cn("h-1.5 w-1.5 rounded-full", indexing.dot)} />
+                            <span className="hidden sm:inline">{indexing.label}</span>
+                          </span>
+                        );
+                      })()}
                       {new Date(artifact.updatedAt).toLocaleDateString()}
                     </span>
                   </div>
@@ -379,6 +518,16 @@ export default function Data() {
               {preview.language && <span className="font-mono">{preview.language}</span>}
               <span>·</span>
               <span>{new Date(preview.updatedAt).toLocaleString()}</span>
+              <span>·</span>
+              {(() => {
+                const indexing = indexingMeta(preview.embeddingStatus);
+                return (
+                  <span className="flex items-center gap-1" title={`${indexing.label} for search`}>
+                    <span className={cn("h-1.5 w-1.5 rounded-full", indexing.dot)} />
+                    {indexing.label}
+                  </span>
+                );
+              })()}
             </div>
 
             <pre
@@ -403,6 +552,14 @@ export default function Data() {
               </Button>
               <Button variant="outline" onClick={() => startEdit(preview)}>
                 <Pencil className="h-4 w-4" /> Edit
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => reindexMutation.mutate(preview.id)}
+                loading={reindexMutation.isPending}
+                title="Re-chunk and re-embed this artifact"
+              >
+                <RefreshCw className="h-4 w-4" /> Reindex
               </Button>
               {preview.kind !== "pdf" && (
                 <Button variant="outline" onClick={() => handleDownloadPdf(preview)}>
