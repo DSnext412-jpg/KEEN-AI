@@ -24,7 +24,8 @@ export default function Profile() {
     enabled: !!user?.id,
   });
 
-  // Fall back to the account display name until the profile is saved.\n  const metadataName = user?.displayName ?? "";
+  // Fall back to the account display name until the profile is saved.
+  const metadataName = user?.displayName ?? "";
   const displayName = profile?.displayName || metadataName || "User";
 
   return (
