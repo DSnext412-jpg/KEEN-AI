@@ -7,7 +7,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { and, eq, sql, desc, type SQL } from "drizzle-orm";
 import { getDb, conversations, messages, userProfiles, artifacts } from "./db.js";
-import { requireAuth } from "./auth.js";
+import { authRouter, requireAuth } from "./auth.js";
 import { streamChatCompletion, type ChatMessage, type TokenUsage } from "./nvidia.js";
 import { renderTextPdf } from "./pdf.js";
 
@@ -25,7 +25,7 @@ if (process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true") {
 // Only the configured app origins may call the API from a browser. Requests
 // without an Origin header (same-origin, curl, server-to-server) are allowed.
 const allowedOrigins = (process.env.CORS_ORIGIN ??
-  "http://localhost:5173,http://127.0.0.1:5173")
+  "http://localhost:5173,http://127.0.0.1:5173,https://keenai.vercel.app")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -107,7 +107,10 @@ function validateAvatarUrl(
   if (typeof value !== "string") return { ok: false, error: "Invalid avatar" };
 
   // Keep accepting existing external URLs for backwards compatibility.
-  if (/^https?:\/\//i.test(value)) return { ok: true, value };
+  if (/^https?:\/\//i.test(value)) {
+    if (value.length > 2048) return { ok: false, error: "Avatar URL is too long" };
+    return { ok: true, value };
+  }
 
   if (!AVATAR_DATA_URL.test(value)) {
     return { ok: false, error: "Avatar must be a PNG, JPEG, WebP or GIF image" };
@@ -125,7 +128,7 @@ function validateAvatarUrl(
 // Broad limiter for every API route.
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 300,
+  limit: 600,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many requests. Please try again later." },
@@ -141,14 +144,23 @@ const chatLimiter = rateLimit({
   message: { error: "Too many messages. Please slow down." },
 });
 
-app.use("/api", globalLimiter);
-
-// Health
+// Health check stays outside the limiter so uptime monitors are never throttled.
 app.get("/api/healthz", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-// Conversations (all routes below require a valid Supabase session)
+app.use("/api", globalLimiter);
+
+// Authentication endpoints receive a stricter per-IP limit to slow password guessing.
+app.use("/api/auth", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many authentication attempts. Please wait 15 minutes." },
+}), authRouter);
+
+// Conversations (all routes below require a valid KEEN AI username/password session)
 app.get("/api/ai/conversations", requireAuth, async (req, res) => {
   try {
     const result = await getDb()
@@ -252,6 +264,9 @@ app.post(
       if (typeof content !== "string" || !content.trim()) {
         return res.status(400).json({ error: "content is required" });
       }
+      if (content.length > 16000) {
+        return res.status(400).json({ error: "Message is too long (max 16,000 characters)" });
+      }
 
       const [conv] = await getDb()
         .select()
@@ -292,7 +307,7 @@ app.post(
           content:
             "You are KEEN AI, an intelligent assistant. Be concise, helpful, and thoughtful.",
         },
-        ...history.map((m) => ({
+        ...history.slice(-20).map((m) => ({
           role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
           content: m.content,
         })),
@@ -503,22 +518,40 @@ app.get("/api/user/profile", requireAuth, async (req, res) => {
 
 app.put("/api/user/profile", requireAuth, async (req, res) => {
   try {
-    const { displayName, avatarUrl, bio, theme } = req.body;
+    const { displayName, avatarUrl, bio, theme } = req.body ?? {};
+
+    if (displayName != null && (typeof displayName !== "string" || displayName.length > 80)) {
+      return res.status(400).json({ error: "Display name must be 80 characters or fewer" });
+    }
+    if (bio != null && (typeof bio !== "string" || bio.length > 280)) {
+      return res.status(400).json({ error: "Bio must be 280 characters or fewer" });
+    }
+
     const avatar = validateAvatarUrl(avatarUrl);
     if (!avatar.ok) return res.status(400).json({ error: avatar.error });
+
+    const nextTheme = theme === "light" || theme === "dark" || theme === "system" ? theme : "system";
+    const cleanName = typeof displayName === "string" && displayName.trim() ? displayName.trim() : null;
+    const cleanBio = typeof bio === "string" ? bio : null;
 
     const [profile] = await getDb()
       .insert(userProfiles)
       .values({
         userId: req.userId!,
-        displayName,
+        displayName: cleanName,
         avatarUrl: avatar.value,
-        bio,
-        theme: theme || "system",
+        bio: cleanBio,
+        theme: nextTheme,
       })
       .onConflictDoUpdate({
         target: userProfiles.userId,
-        set: { displayName, avatarUrl: avatar.value, bio, theme: theme || "system", updatedAt: sql`now()` },
+        set: {
+          displayName: cleanName,
+          avatarUrl: avatar.value,
+          bio: cleanBio,
+          theme: nextTheme,
+          updatedAt: sql`now()`,
+        },
       })
       .returning();
     res.json(profile);
@@ -550,6 +583,44 @@ app.get("/api/user/stats", requireAuth, async (req, res) => {
     });
   } catch (err) {
     sendServerError(res, err, "get stats");
+  }
+});
+
+// Daily token usage for the dashboard chart. Days are UTC, matching the
+// `date_trunc` grouping below, and gaps are filled with zeroes.
+app.get("/api/user/token-usage", requireAuth, async (req, res) => {
+  try {
+    const requested = Number(req.query.days);
+    const days = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 30) : 7;
+
+    const rows = await getDb()
+      .select({
+        day: sql<string>`to_char(date_trunc('day', ${messages.createdAt}), 'YYYY-MM-DD')`,
+        tokens: sql<number>`coalesce(sum(${messages.totalTokens}), 0)`,
+      })
+      .from(messages)
+      .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+      .where(
+        and(
+          eq(conversations.userId, req.userId!),
+          sql`${messages.createdAt} >= date_trunc('day', now()) - (${days - 1} * interval '1 day')`,
+        ),
+      )
+      .groupBy(sql`date_trunc('day', ${messages.createdAt})`)
+      .orderBy(sql`date_trunc('day', ${messages.createdAt})`);
+
+    const byDay = new Map(rows.map((row) => [row.day, Number(row.tokens || 0)]));
+    const now = new Date();
+    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * 86_400_000;
+
+    res.json({
+      days: Array.from({ length: days }, (_, index) => {
+        const day = new Date(start + index * 86_400_000).toISOString().slice(0, 10);
+        return { day, tokens: byDay.get(day) ?? 0 };
+      }),
+    });
+  } catch (err) {
+    sendServerError(res, err, "get token usage");
   }
 });
 
