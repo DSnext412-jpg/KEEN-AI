@@ -19,7 +19,7 @@ const MAX_AVATAR_BYTES = 500 * 1024;
 const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 interface Profile {
-  id: number; userId: string; displayName?: string; avatarUrl?: string; bio?: string; theme: string;
+  id: number; userId: string; displayName?: string | null; avatarUrl?: string | null; bio?: string | null; theme: string;
 }
 
 export default function Settings() {
@@ -39,7 +39,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (profile) {
-      setDisplayName(profile.displayName || "");
+      setDisplayName(profile.displayName || user?.displayName || "");
       setAvatarUrl(profile.avatarUrl || "");
       setBio(profile.bio || "");
       return;
