@@ -109,7 +109,7 @@ authRouter.post("/register", async (req, res) => {
 
   try {
     const normalizedUsername = username.toLowerCase();
-    const { salt, hash } = await hashPassword(password);
+    const { salt, hash } = await hashPassword(password as string);
     const userId = randomBytes(16).toString("hex");
     const [account] = await getDb().insert(accounts).values({
       userId,
