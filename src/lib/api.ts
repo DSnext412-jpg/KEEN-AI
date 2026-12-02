@@ -70,18 +70,3 @@ export async function apiDelete(path: string): Promise<void> {
     headers: { ...(await getAuthHeaders()) },
   });
 }
-
-/** Uploads one file as multipart/form-data. */
-export async function apiUpload<T>(path: string, file: File): Promise<T> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch(apiUrl(path), {
-    method: "POST",
-    headers: { ...(await getAuthHeaders()) },
-    body: form,
-  });
-  if (!res.ok) {
-    throw new Error(await readError(res, `POST ${path} failed (${res.status})`));
-  }
-  return res.json() as Promise<T>;
-}

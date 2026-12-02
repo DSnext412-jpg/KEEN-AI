@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageSquare, Plus, Trash2, Send, User, Bot, Menu, X, BookmarkPlus, Database } from "lucide-react";
-import { apiGet, apiPost, apiPut, apiDelete, getAuthHeaders, apiUrl } from "../lib/api";
-import type { RagSource } from "../lib/artifacts";
+import { MessageSquare, Plus, Trash2, Send, User, Bot, Menu, X, BookmarkPlus } from "lucide-react";
+import { apiGet, apiPost, apiDelete, getAuthHeaders, apiUrl } from "../lib/api";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Markdown } from "../components/markdown";
@@ -13,7 +12,6 @@ import { toast } from "sonner";
 interface Conversation {
   id: number;
   title: string;
-  useRag?: boolean;
   createdAt: string;
 }
 
@@ -25,7 +23,6 @@ interface Message {
   promptTokens?: number | null;
   completionTokens?: number | null;
   totalTokens?: number | null;
-  sources?: RagSource[] | null;
   createdAt: string;
 }
 
@@ -59,29 +56,6 @@ function TypingIndicator() {
   );
 }
 
-/** Collapsible citations attached to an assistant answer. */
-function Sources({ sources }: { sources: RagSource[] }) {
-  if (sources.length === 0) return null;
-  return (
-    <details className="mt-2 border-t border-border/40 pt-2 text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none font-medium text-foreground/80">
-        {sources.length} source{sources.length === 1 ? "" : "s"}
-      </summary>
-      <ul className="mt-2 space-y-2">
-        {sources.map((source) => (
-          <li key={`${source.type}-${source.id}-${source.ref}`} className="leading-snug">
-            <span className="font-mono text-foreground/70">[{source.ref}]</span>{" "}
-            <span className="font-medium text-foreground/90">{source.title}</span>
-            <span className="mx-1 opacity-50">·</span>
-            <span className="capitalize">{source.type}</span>
-            <p className="mt-0.5 line-clamp-2 opacity-80">{source.snippet}</p>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 /** Reads `?conversation=<id>` so a refresh keeps the selected conversation. */
 function readConversationId(): number | null {
   const raw = new URLSearchParams(window.location.search).get("conversation");
@@ -94,7 +68,6 @@ export default function Chat() {
   const [activeId, setActiveId] = useState<number | null>(() => readConversationId());
   const [input, setInput] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
-  const [streamingSources, setStreamingSources] = useState<RagSource[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -168,20 +141,6 @@ export default function Chat() {
     },
   });
 
-  const toggleRag = useMutation({
-    mutationFn: (useRag: boolean) =>
-      apiPut<Conversation>(`/ai/conversations/${activeId}`, { useRag }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversation", activeId] });
-    },
-    onError: () => toast.error("Could not update the data setting"),
-  });
-
-  // Forget in-flight citations when switching conversations.
-  useEffect(() => {
-    setStreamingSources([]);
-  }, [activeId]);
-
   const saveToData = useCallback(async (content: string) => {
     const firstLine = content.split("\n").find((line) => line.trim()) ?? "Chat message";
     const title = firstLine.trim().slice(0, 60) || "Chat message";
@@ -210,7 +169,6 @@ export default function Chat() {
     setInput("");
     setIsStreaming(true);
     setStreamingContent("");
-    setStreamingSources([]);
 
     const prevData = queryClient.getQueryData<Conversation & { messages: Message[] }>(["conversation", activeId]);
     if (prevData) {
@@ -256,8 +214,6 @@ export default function Chat() {
                 refetchConv();
               } else if (data.content) {
                 setStreamingContent((prev) => prev + data.content);
-              } else if (Array.isArray(data.sources)) {
-                setStreamingSources(data.sources as RagSource[]);
               } else if (data.error) {
                 console.error(data.error);
                 setIsStreaming(false);
@@ -412,32 +368,13 @@ export default function Chat() {
                   {activeConv?.title || "Conversation"}
                 </span>
               </div>
-              <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground sm:gap-3">
+              <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
                 {conversationTokens > 0 && (
-                  <span className="hidden font-mono sm:inline" title="Total tokens used in this conversation">
+                  <span className="font-mono" title="Total tokens used in this conversation">
                     {formatTokens(conversationTokens)} tokens
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => activeConv && toggleRag.mutate(!activeConv.useRag)}
-                  disabled={toggleRag.isPending || !activeConv}
-                  title={
-                    activeConv?.useRag
-                      ? "Answers use your saved data (click to turn off)"
-                      : "Answers use general knowledge only (click to use your data)"
-                  }
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
-                    activeConv?.useRag
-                      ? "border-foreground/40 bg-foreground/10 text-foreground"
-                      : "border-border text-muted-foreground hover:bg-foreground/5",
-                  )}
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Use my data</span>
-                  <span className="font-mono opacity-70">{activeConv?.useRag ? "on" : "off"}</span>
-                </button>
+                <span>NVIDIA NIM</span>
               </div>
             </div>
 
@@ -464,9 +401,6 @@ export default function Chat() {
                       )}
                     >
                       {msg.role === "assistant" ? <Markdown content={msg.content} /> : msg.content}
-                      {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
-                        <Sources sources={msg.sources} />
-                      )}
                       {msg.role === "assistant" && msg.totalTokens != null && (
                         <div className="mt-2 flex items-center gap-2 border-t border-border/40 pt-1.5 font-mono text-[10px] text-muted-foreground">
                           <span title="Prompt tokens">↑ {formatTokens(msg.promptTokens ?? 0)}</span>
@@ -508,7 +442,6 @@ export default function Chat() {
                     <div className="max-w-[85%] whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/60 px-4 py-2.5 text-sm sm:max-w-[75%]">
                       {streamingContent}
                       <span className="animate-blink ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 bg-foreground/70" />
-                      <Sources sources={streamingSources} />
                     </div>
                   </motion.div>
                 )}

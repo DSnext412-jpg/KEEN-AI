@@ -1,30 +1,15 @@
 import "dotenv/config";
 import express from "express";
-import type { ErrorRequestHandler, Response } from "express";
+import type { Response } from "express";
 import cors from "cors";
-import multer from "multer";
 import rateLimit from "express-rate-limit";
 import path from "path";
 import { fileURLToPath } from "url";
 import { and, eq, sql, desc, type SQL } from "drizzle-orm";
-import { getDb, conversations, messages, userProfiles, artifacts, uploads } from "./db.js";
+import { getDb, conversations, messages, userProfiles, artifacts } from "./db.js";
 import { requireAuth } from "./auth.js";
 import { streamChatCompletion, type ChatMessage, type TokenUsage } from "./nvidia.js";
 import { renderTextPdf } from "./pdf.js";
-import {
-  buildRagSystemPrompt,
-  deleteChunksForSource,
-  ingestArtifact,
-  publicSources,
-  retrieve,
-  scheduleConversationIndex,
-} from "./rag.js";
-import {
-  ALLOWED_UPLOAD_EXTENSIONS,
-  MAX_UPLOAD_BYTES,
-  extractDocument,
-  isAllowedUpload,
-} from "./uploads.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distPath = path.resolve(__dirname, "..", "dist");
@@ -57,12 +42,6 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "1mb" }));
-
-// Document uploads are held in memory just long enough to extract their text.
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
-});
 
 const port = Number(process.env.PORT || 8080);
 
@@ -165,26 +144,6 @@ const chatLimiter = rateLimit({
   message: { error: "Too many messages. Please slow down." },
 });
 
-// Embedding/search calls cost money too; keep them per-user and modest.
-const ragLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 30,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  keyGenerator: (req) => req.userId ?? "anonymous",
-  message: { error: "Too many knowledge searches. Please slow down." },
-});
-
-// Document ingestion is heavier than a normal request.
-const uploadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  keyGenerator: (req) => req.userId ?? "anonymous",
-  message: { error: "Too many uploads. Please try again later." },
-});
-
 // Health check stays outside the limiter so uptime monitors are never throttled.
 app.get("/api/healthz", (_req, res) => {
   res.json({ status: "ok" });
@@ -223,34 +182,6 @@ app.post("/api/ai/conversations", requireAuth, async (req, res) => {
   }
 });
 
-// Toggle retrieval augmentation ("Use my data") for a conversation.
-app.put("/api/ai/conversations/:id", requireAuth, async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return res.status(400).json({ error: "Invalid conversation id" });
-    }
-
-    const { useRag } = req.body ?? {};
-    if (typeof useRag !== "boolean") {
-      return res.status(400).json({ error: "useRag must be a boolean" });
-    }
-
-    const [row] = await getDb()
-      .update(conversations)
-      .set({ useRag })
-      .where(
-        and(eq(conversations.id, id), eq(conversations.userId, req.userId!)),
-      )
-      .returning();
-
-    if (!row) return res.status(404).json({ error: "Conversation not found" });
-    res.json(row);
-  } catch (err) {
-    sendServerError(res, err, "update conversation");
-  }
-});
-
 app.get("/api/ai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -281,9 +212,6 @@ app.delete("/api/ai/conversations/:id", requireAuth, async (req, res) => {
     await getDb()
       .delete(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)));
-    await deleteChunksForSource(req.userId!, "conversation", id).catch((err) =>
-      console.error("[api] conversation chunk cleanup:", err),
-    );
     res.status(204).end();
   } catch (err) {
     sendServerError(res, err, "delete conversation");
@@ -339,15 +267,6 @@ app.post(
 
       await getDb().insert(messages).values({ conversationId, role: "user", content });
 
-      // Retrieval augmentation. A failure here must never block the chat; it
-      // simply falls back to an un-augmented answer.
-      const ragSources = conv.useRag
-        ? await retrieve(req.userId!, content).catch((err) => {
-            console.error("[api] rag retrieval:", err);
-            return [];
-          })
-        : [];
-
       const history = await getDb()
         .select()
         .from(messages)
@@ -370,19 +289,14 @@ app.post(
       });
       res.flushHeaders?.();
 
-      if (ragSources.length > 0) {
-        res.write(
-          `data: ${JSON.stringify({ sources: publicSources(ragSources) })}\n\n`,
-        );
-      }
-
       const controller = new AbortController();
       res.on("close", () => controller.abort());
 
       const chatMessages: ChatMessage[] = [
         {
           role: "system",
-          content: buildRagSystemPrompt(ragSources),
+          content:
+            "You are KEEN AI, an intelligent assistant. Be concise, helpful, and thoughtful.",
         },
         ...history.slice(-20).map((m) => ({
           role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
@@ -417,14 +331,9 @@ app.post(
           promptTokens: usage?.promptTokens ?? null,
           completionTokens: usage?.completionTokens ?? null,
           totalTokens: usage?.totalTokens ?? null,
-          sources: ragSources.length > 0 ? publicSources(ragSources) : null,
         });
       res.write(`data: ${JSON.stringify({ done: true, usage })}\n\n`);
       res.end();
-
-      // Index the conversation in the background so later questions can
-      // retrieve this exchange without delaying the stream.
-      scheduleConversationIndex(req.userId!, conversationId);
     } catch (err) {
       console.error("[api] chat stream:", err);
       if (!res.headersSent) {
@@ -480,21 +389,7 @@ app.post("/api/artifacts", requireAuth, async (req, res) => {
         language: cleanLanguage,
       })
       .returning();
-
-    await ingestArtifact({
-      id: row.id,
-      userId: req.userId!,
-      title: row.title,
-      kind: row.kind,
-      content: row.content,
-    }).catch((err) => console.error("[api] artifact indexing:", err));
-
-    const [fresh] = await getDb()
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, row.id), eq(artifacts.userId, req.userId!)));
-
-    res.status(201).json(fresh ?? row);
+    res.status(201).json(row);
   } catch (err) {
     sendServerError(res, err, "create artifact");
   }
@@ -543,23 +438,7 @@ app.put("/api/artifacts/:id", requireAuth, async (req, res) => {
       .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)))
       .returning();
     if (!row) return res.status(404).json({ error: "Artifact not found" });
-
-    await ingestArtifact({
-      id: row.id,
-      userId: req.userId!,
-      title: row.title,
-      kind: row.kind,
-      content: row.content,
-      embeddingStatus: row.embeddingStatus,
-      contentHash: row.contentHash,
-    }).catch((err) => console.error("[api] artifact reindexing:", err));
-
-    const [fresh] = await getDb()
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, row.id), eq(artifacts.userId, req.userId!)));
-
-    res.json(fresh ?? row);
+    res.json(row);
   } catch (err) {
     sendServerError(res, err, "update artifact");
   }
@@ -572,48 +451,9 @@ app.delete("/api/artifacts/:id", requireAuth, async (req, res) => {
     await getDb()
       .delete(artifacts)
       .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)));
-    await deleteChunksForSource(req.userId!, "artifact", id).catch((err) =>
-      console.error("[api] artifact chunk cleanup:", err),
-    );
     res.status(204).end();
   } catch (err) {
     sendServerError(res, err, "delete artifact");
-  }
-});
-
-// Force a re-chunk and re-embed for one artifact (Data page action).
-app.post("/api/artifacts/:id/reindex", requireAuth, ragLimiter, async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return res.status(400).json({ error: "Invalid artifact id" });
-    }
-
-    const [row] = await getDb()
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, id), eq(artifacts.userId, req.userId!)));
-    if (!row) return res.status(404).json({ error: "Artifact not found" });
-
-    const result = await ingestArtifact(
-      {
-        id: row.id,
-        userId: req.userId!,
-        title: row.title,
-        kind: row.kind,
-        content: row.content,
-      },
-      { force: true },
-    );
-
-    const [fresh] = await getDb()
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, row.id), eq(artifacts.userId, req.userId!)));
-
-    res.json({ artifact: fresh ?? row, indexed: result.chunks });
-  } catch (err) {
-    sendServerError(res, err, "reindex artifact");
   }
 });
 
@@ -650,149 +490,6 @@ app.get("/api/artifacts/:id/download", requireAuth, async (req, res) => {
     res.send(row.content);
   } catch (err) {
     sendServerError(res, err, "download artifact");
-  }
-});
-
-// Uploads: extract text from PDF/DOCX/TXT/MD, create an artifact and index it.
-const uploadFields = [
-  { name: "file", maxCount: 1 },
-] as const;
-
-app.get("/api/uploads", requireAuth, async (req, res) => {
-  try {
-    const rows = await getDb()
-      .select({
-        id: uploads.id,
-        filename: uploads.filename,
-        mimeType: uploads.mimeType,
-        sizeBytes: uploads.sizeBytes,
-        status: uploads.status,
-        error: uploads.error,
-        artifactId: uploads.artifactId,
-        createdAt: uploads.createdAt,
-      })
-      .from(uploads)
-      .where(eq(uploads.userId, req.userId!))
-      .orderBy(desc(uploads.createdAt));
-    res.json(rows);
-  } catch (err) {
-    sendServerError(res, err, "list uploads");
-  }
-});
-
-app.post("/api/uploads", requireAuth, uploadLimiter, upload.fields(uploadFields), async (req, res) => {
-  const files = req.files as Record<string, Express.Multer.File[]> | undefined;
-  const file = files?.file?.[0];
-  if (!file) {
-    return res.status(400).json({
-      error: `file is required (${ALLOWED_UPLOAD_EXTENSIONS.join(", ")})`,
-    });
-  }
-  if (!isAllowedUpload(file.originalname)) {
-    return res.status(400).json({
-      error: `Unsupported file type. Allowed: ${ALLOWED_UPLOAD_EXTENSIONS.join(", ")}`,
-    });
-  }
-
-  let uploadId: number | null = null;
-  try {
-    const [record] = await getDb()
-      .insert(uploads)
-      .values({
-        userId: req.userId!,
-        filename: file.originalname.slice(0, 255),
-        mimeType: file.mimetype || "application/octet-stream",
-        sizeBytes: file.size,
-        data: file.buffer,
-        status: "processing",
-      })
-      .returning();
-    uploadId = record.id;
-
-    const doc = await extractDocument(file.originalname, file.buffer);
-
-    const [artifact] = await getDb()
-      .insert(artifacts)
-      .values({
-        userId: req.userId!,
-        kind: doc.artifactKind,
-        title: doc.title,
-        content: doc.text,
-        sourceFilePath: file.originalname.slice(0, 255),
-      })
-      .returning();
-
-    await ingestArtifact({
-      id: artifact.id,
-      userId: req.userId!,
-      title: artifact.title,
-      kind: artifact.kind,
-      content: artifact.content,
-    }).catch((err) => console.error("[api] upload indexing:", err));
-
-    // The binary is no longer needed once the text has been extracted.
-    await getDb()
-      .update(uploads)
-      .set({ status: "ready", artifactId: artifact.id, data: null, error: null })
-      .where(and(eq(uploads.id, record.id), eq(uploads.userId, req.userId!)));
-
-    const [freshArtifact] = await getDb()
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, artifact.id), eq(artifacts.userId, req.userId!)));
-
-    res.status(201).json({
-      upload: {
-        id: record.id,
-        filename: record.filename,
-        mimeType: record.mimeType,
-        sizeBytes: record.sizeBytes,
-        status: "ready",
-        artifactId: artifact.id,
-        createdAt: record.createdAt,
-      },
-      artifact: freshArtifact ?? artifact,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Upload failed";
-    if (uploadId !== null) {
-      await getDb()
-        .update(uploads)
-        .set({ status: "failed", error: message.slice(0, 500), data: null })
-        .where(and(eq(uploads.id, uploadId), eq(uploads.userId, req.userId!)))
-        .catch(() => undefined);
-    }
-    console.error("[api] upload:", err);
-    res.status(422).json({ error: message });
-  }
-});
-
-app.delete("/api/uploads/:id", requireAuth, async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid upload id" });
-
-    const [row] = await getDb()
-      .select()
-      .from(uploads)
-      .where(and(eq(uploads.id, id), eq(uploads.userId, req.userId!)));
-    if (!row) return res.status(404).json({ error: "Upload not found" });
-
-    if (row.artifactId) {
-      await getDb()
-        .delete(artifacts)
-        .where(and(eq(artifacts.id, row.artifactId), eq(artifacts.userId, req.userId!)));
-      await deleteChunksForSource(req.userId!, "artifact", row.artifactId).catch((err) =>
-        console.error("[api] upload artifact cleanup:", err),
-      );
-    }
-
-    await getDb()
-      .delete(uploads)
-      .where(and(eq(uploads.id, id), eq(uploads.userId, req.userId!)));
-    res.status(204).end();
-  } catch (err) {
-    sendServerError(res, err, "delete upload");
   }
 });
 
@@ -918,23 +615,6 @@ app.get("/api/user/token-usage", requireAuth, async (req, res) => {
   }
 });
 
-// Knowledge search: retrieve snippets without starting a chat.
-app.post("/api/rag/search", requireAuth, ragLimiter, async (req, res) => {
-  try {
-    const { query, k } = req.body ?? {};
-    if (typeof query !== "string" || !query.trim()) {
-      return res.status(400).json({ error: "query is required" });
-    }
-
-    const requested = typeof k === "number" && Number.isFinite(k) ? k : 8;
-    const limit = Math.min(Math.max(Math.trunc(requested), 1), 20);
-    const results = await retrieve(req.userId!, query.trim(), { k: limit });
-    res.json({ results: publicSources(results) });
-  } catch (err) {
-    sendServerError(res, err, "rag search");
-  }
-});
-
 // Serve static files in production
 if (process.env.NODE_ENV === "production") {
   app.use(express.static(distPath));
@@ -944,27 +624,6 @@ if (process.env.NODE_ENV === "production") {
     res.sendFile(path.join(distPath, "index.html"));
   });
 }
-
-// Central error handler: translates multer limits into 400/413 instead of a
-// generic 500, and never leaks stack traces to clients.
-const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
-  if (res.headersSent) {
-    next(err);
-    return;
-  }
-  if (err instanceof multer.MulterError) {
-    const tooLarge = err.code === "LIMIT_FILE_SIZE";
-    res.status(tooLarge ? 413 : 400).json({
-      error: tooLarge
-        ? `File too large (max ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB)`
-        : err.message,
-    });
-    return;
-  }
-  console.error("[api] unhandled:", err);
-  res.status(500).json({ error: "Internal server error" });
-};
-app.use(errorHandler);
 
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);

@@ -9,31 +9,8 @@ export interface Artifact {
   title: string;
   content: string;
   language: string | null;
-  embeddingStatus: "pending" | "ready" | "failed" | string;
-  contentHash?: string | null;
-  sourceFilePath?: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface UploadRecord {
-  id: number;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  status: "pending" | "processing" | "ready" | "failed";
-  error?: string | null;
-  artifactId: number | null;
-  createdAt: string;
-}
-
-export interface RagSource {
-  ref: number;
-  type: "artifact" | "message" | "conversation" | "upload";
-  id: number;
-  title: string;
-  snippet: string;
-  score: number;
 }
 
 const CODE_EXTENSIONS: Record<string, string> = {
