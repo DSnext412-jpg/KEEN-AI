@@ -44,10 +44,7 @@ export default function Settings() {
       setBio(profile.bio || "");
       return;
     }
-    // Brand-new accounts have no profile row yet; seed the form from the name
-    // captured during sign-up so it is not lost.
-    const metaName =
-      typeof user?.user_metadata?.display_name === "string" ? user.user_metadata.display_name : "";
+    // Seed the form from the account display name until a profile is saved.\n    const metaName = user?.displayName ?? "";
     if (metaName) setDisplayName((current) => current || metaName);
   }, [profile, user]);
 
@@ -103,14 +100,14 @@ export default function Settings() {
             <div className="space-y-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-20 w-full" /></div>
           ) : (
             <>
-              <div className="space-y-2"><Label>Email</Label><Input value={user?.email || ""} disabled /></div>
+              <div className="space-y-2"><Label>Username</Label><Input value={user?.username || ""} disabled /></div>
               <div className="space-y-2"><Label htmlFor="displayName">Display Name</Label><Input id="displayName" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Your display name" /></div>
               <div className="space-y-2">
                 <Label>Avatar</Label>
                 <div className="flex items-center gap-4 rounded-lg border border-border/60 bg-background/40 p-3">
                   <Avatar
                     src={avatarUrl || undefined}
-                    fallback={displayName || user?.email?.charAt(0) || "U"}
+                    fallback={displayName || user?.username?.charAt(0) || "U"}
                     className="h-16 w-16 ring-1 ring-border"
                   />
                   <div className="min-w-0 flex-1 space-y-2">
