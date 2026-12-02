@@ -164,7 +164,7 @@ The app is deployed as three services:
 |---------|------|
 | **Vercel** | React frontend (`https://keenai.vercel.app`) |
 | **Render** | Express API (`https://keen-ai-api.onrender.com`) |
-| **Supabase** | Auth + PostgreSQL |
+| **Supabase** | PostgreSQL + one-time legacy account migration |
 | **NVIDIA NIM** | AI provider, called only by the backend |
 
 ### Vercel (frontend)
