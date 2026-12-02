@@ -236,7 +236,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <NavLinks location={location} onNavigate={() => setMobileOpen(false)} />
 
               <AccountBlock
-                email={user?.email}
+                username={user?.username}
                 profile={profile}
                 displayName={metadataName}
                 onSignOut={signOut}
