@@ -9,7 +9,7 @@ import { getDb, accounts, authSessions, userProfiles } from "./db.js";
 const scrypt = promisify(scryptCallback);
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,24}$/;
-const PASSWORD_MIN_LENGTH = 10;
+const PASSWORD_MIN_LENGTH = 6;
 const legacyUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
 const legacyAnonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
 const legacyAuth = legacyUrl && legacyAnonKey
@@ -103,7 +103,7 @@ authRouter.post("/register", async (req, res) => {
   const password = req.body?.password;
   const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 80) : "";
   if (!validCredentials(username, password)) {
-    res.status(400).json({ error: "Use a 3–24 character username (letters, numbers, dot, dash or underscore) and a password of at least 10 characters." });
+    res.status(400).json({ error: "Use a 3–24 character username (letters, numbers, dot, dash or underscore) and a password of at least 6 characters." });
     return;
   }
 
@@ -173,7 +173,7 @@ authRouter.post("/link-existing", async (req, res) => {
     return;
   }
   if (!validCredentials(username, password)) {
-    res.status(400).json({ error: "Choose a valid username and a password of at least 10 characters." });
+    res.status(400).json({ error: "Choose a valid username and a password of at least 6 characters." });
     return;
   }
 
