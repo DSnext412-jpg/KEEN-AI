@@ -185,7 +185,7 @@ authRouter.post("/link-existing", async (req, res) => {
     }
     const userId = data.user.id;
     const normalizedUsername = username.toLowerCase();
-    const { salt, hash } = await hashPassword(password);
+    const { salt, hash } = await hashPassword(password as string);
     const [account] = await getDb().insert(accounts).values({
       userId,
       username: normalizedUsername,
