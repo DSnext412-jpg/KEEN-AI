@@ -55,8 +55,8 @@ export default function Login() {
       toast.error("Username must be 3–24 characters: letters, numbers, dot, dash or underscore.");
       return;
     }
-    if (password.length < 10) {
-      toast.error("Choose a password with at least 10 characters.");
+    if (password.length < 6) {
+      toast.error("Choose a password with at least 6 characters.");
       return;
     }
     setLoading(true);
@@ -163,14 +163,14 @@ export default function Login() {
                 </>
               )}
               <div className="space-y-2">
-                <Label htmlFor="username">New username</Label>
+                <Label htmlFor="username">{mode === "signin" ? "Username" : "New username"}</Label>
                 <Input id="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. dipak412" minLength={3} maxLength={24} required />
                 <p className="text-[11px] text-muted-foreground">3–24 characters. Usernames are not case-sensitive.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">{mode === "signin" ? "Password" : "New password"}</Label>
                 <div className="relative">
-                  <Input id="password" type={showPassword ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters" minLength={10} maxLength={128} required className="pr-10" />
+                  <Input id="password" type={showPassword ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} maxLength={128} required className="pr-10" />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground" aria-label={showPassword ? "Hide password" : "Show password"}>
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
