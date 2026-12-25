@@ -5,13 +5,11 @@ import { useAuth } from "../hooks/use-auth";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 
-/** Reads a safe internal `?next=` destination, defaulting to the dashboard. */
 function readNext(): string {
   const next = new URLSearchParams(window.location.search).get("next");
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
 }
 
-/** Landing spot for Supabase email-confirmation links. */
 export default function AuthCallback() {
   const { user, loading } = useAuth();
   const [, navigate] = useLocation();
