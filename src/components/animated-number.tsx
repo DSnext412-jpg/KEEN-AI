@@ -6,7 +6,6 @@ interface AnimatedNumberProps {
   className?: string;
 }
 
-/** Counts smoothly from the previous value to the next one. */
 export function AnimatedNumber({
   value,
   duration = 900,
