@@ -5,12 +5,7 @@ interface LogoProps {
   imageClassName?: string;
 }
 
-/**
- * Brand mark. `public/logo.jpg` is a white rounded tile with a black "K",
- * surrounded by a lot of black padding, so we zoom the image to fill the
- * container and hide the padding. A white backing keeps the rounded corners
- * clean in both light and dark themes.
- */
+
 export function Logo({ className, imageClassName }: LogoProps) {
   return (
     <span
