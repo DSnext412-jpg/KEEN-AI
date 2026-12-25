@@ -6,10 +6,7 @@ interface ErrorBoundaryState {
   hasError: boolean;
 }
 
-/**
- * Catches render errors in the app tree so a single broken component shows a
- * recoverable screen instead of a blank page.
- */
+
 export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
