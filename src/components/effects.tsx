@@ -1,9 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/**
- * Fixed, non-interactive background shared by every page: a slowly panning
- * grid, two drifting light pools, a noise layer and a top highlight line.
- */
 export function AmbientBackground() {
   return (
     <div
