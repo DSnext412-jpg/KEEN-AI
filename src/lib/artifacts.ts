@@ -54,10 +54,6 @@ function safeFilename(title: string, ext: string): string {
   return `${base}.${ext}`;
 }
 
-/**
- * Fetches the artifact with the auth header and triggers a browser download.
- * `format: "pdf"` exports a note or code snippet as a PDF on the fly.
- */
 export async function downloadArtifact(
   artifact: Artifact,
   format: "native" | "pdf" = "native",
