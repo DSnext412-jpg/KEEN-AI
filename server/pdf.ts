@@ -8,8 +8,6 @@ const BODY_LEADING = 16;
 const TITLE_SIZE = 18;
 const TITLE_LEADING = 24;
 
-// Standard PDF fonts only encode WinAnsi, so strip anything that would make
-// pdf-lib throw (emoji, CJK, etc.).
 function sanitize(text: string): string {
   return text.replace(/[^\n\t\x20-\xFF]/g, "?");
 }
