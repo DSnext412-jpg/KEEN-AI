@@ -8,7 +8,6 @@ import Landing from "./pages/landing";
 import Login from "./pages/login";
 import NotFound from "./pages/not-found";
 
-// Heavier authenticated pages are split so the landing/login bundle stays small.
 const Dashboard = lazy(() => import("./pages/dashboard"));
 const Chat = lazy(() => import("./pages/chat"));
 const Data = lazy(() => import("./pages/data"));
@@ -38,10 +37,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  // Redirect (not navigate-in-render) so React never mutates history mid-render.
-  // Preserve where the user was headed so login can send them back there.
-  // Validate the next URL to prevent redirect loops (must start with /, not //, and be a safe path).
   if (!user) {
     const next = window.location.pathname + window.location.search;
     const safeNext = next.startsWith("/") && !next.startsWith("//") && next.length > 1 ? next : "/dashboard";
