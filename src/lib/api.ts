@@ -1,11 +1,4 @@
 import { getAuthToken } from "./auth-session";
-
-/**
- * In development the Vite proxy forwards `/api` to the Express server.
- * In production, use the configured Render API origin. The fallback keeps
- * the live Vercel frontend connected if its VITE_API_BASE_URL variable is
- * missing from the production environment.
- */
 const DEFAULT_PRODUCTION_API_BASE = "https://keen-ai-api.onrender.com";
 
 export const API_BASE = (
