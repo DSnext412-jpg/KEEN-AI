@@ -1,5 +1,4 @@
--- Username/password authentication. Existing Supabase user IDs are preserved
--- when an account is linked, so existing conversations and artifacts stay owned.
+
 CREATE TABLE IF NOT EXISTS keen_accounts (
   user_id text PRIMARY KEY,
   username text NOT NULL UNIQUE,
